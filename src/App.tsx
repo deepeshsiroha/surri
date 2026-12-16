@@ -953,8 +953,8 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* South Seat Info Badge (Desktop corner when plenty of horizontal space; centered cleanly above hand on phones/tablets) */}
-          <div className="hidden lg:block absolute bottom-5 left-6 z-30">
+          {/* South Seat Info Badge (Desktop corner cleanly above South's cards; centered above hand on phones/tablets) */}
+          <div className="hidden lg:block absolute bottom-[164px] left-5 z-30">
             <PlayerSeat
               player={players.south}
               isCurrentTurn={currentTurn === 'south'}
