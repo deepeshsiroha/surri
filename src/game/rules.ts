@@ -171,22 +171,29 @@ export function canClaimTRAM(
   const claimantTrumps = trumpSuit ? claimantHand.filter((c) => c.suit === trumpSuit) : [];
   const opponentTrumps = trumpSuit ? opponentCards.filter((c) => c.suit === trumpSuit) : [];
 
-  // 1. If opponents have any trumps higher than claimant's highest trump, TRAM fails
+  // 1. If opponents have trumps, claimant must hold enough top trumps (strictly above opponents' highest trump)
+  // to draw out every trump from the opponent holding the most trumps.
   if (opponentTrumps.length > 0) {
-    const highestClaimantTrump = Math.max(...claimantTrumps.map((c) => c.value), -1);
     const highestOpponentTrump = Math.max(...opponentTrumps.map((c) => c.value));
-    if (highestOpponentTrump > highestClaimantTrump) {
-      return {
-        valid: false,
-        reason: 'Opponents still hold a higher trump card that could beat you',
-      };
-    }
+    const maxSingleOpponentTrumps = Math.max(
+      ...PLAYER_ORDER.filter((p) => !isSameTeam(claimant, p)).map((p) =>
+        trumpSuit ? allRemainingCards[p].filter((c) => c.suit === trumpSuit).length : 0
+      ),
+      0
+    );
 
-    // Also, if opponents have more trumps than claimant, they might ruff later off-suit cards
-    if (opponentTrumps.length > claimantTrumps.length) {
+    if (claimantTrumps.length < maxSingleOpponentTrumps) {
       return {
         valid: false,
         reason: 'Opponents have more trumps remaining than you do',
+      };
+    }
+
+    const masterTrumpsCount = claimantTrumps.filter((c) => c.value > highestOpponentTrump).length;
+    if (masterTrumpsCount < maxSingleOpponentTrumps) {
+      return {
+        valid: false,
+        reason: 'Opponents still hold a high trump card that could beat you',
       };
     }
   }

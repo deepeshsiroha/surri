@@ -1,7 +1,7 @@
 import React from 'react';
-import { GamePhase, PlayerId, SignalType, Suit } from '../game/types';
+import { GamePhase, PlayerId, Suit } from '../game/types';
 import { SUIT_SYMBOLS } from '../game/deck';
-import { Gavel, Crown, Sparkles, MessageSquare, Flame } from 'lucide-react';
+import { Gavel, Crown, Flame } from 'lucide-react';
 import { getAvailableBids, getNextPlayer, SURRI_BIDS } from '../game/rules';
 
 interface InlineControlsProps {
@@ -10,8 +10,8 @@ interface InlineControlsProps {
   dealer: PlayerId;
   highestBid: number;
   highestBidder: PlayerId | null;
-  consecutivePasses: number;
   biddingHistoryLength: number;
+  fourColor?: boolean;
   onPlaceBid: (bid: number) => void;
   onPass: () => void;
   onSelectTrump: (suit: Suit) => void;
@@ -23,8 +23,8 @@ export const InlineControls: React.FC<InlineControlsProps> = ({
   dealer,
   highestBid,
   highestBidder,
-  consecutivePasses,
   biddingHistoryLength,
+  fourColor = true,
   onPlaceBid,
   onPass,
   onSelectTrump,
@@ -39,17 +39,17 @@ export const InlineControls: React.FC<InlineControlsProps> = ({
     const bids = SURRI_BIDS;
 
     return (
-      <div className="bg-slate-950/90 backdrop-blur-md border border-gold-500/70 rounded-2xl p-2.5 sm:p-3 shadow-2xl animate-fade-in flex flex-col items-center gap-2 max-w-lg mx-auto">
-        <div className="flex items-center justify-between w-full text-xs px-1">
+      <div className="bg-slate-950/92 backdrop-blur-md border border-gold-500/70 rounded-2xl p-2.5 sm:p-3 shadow-2xl animate-fade-in flex flex-col items-center gap-2 max-w-lg mx-auto">
+        <div className="flex items-center justify-between w-full text-[11px] sm:text-xs px-1 gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 text-gold-300 font-semibold">
             <Gavel className="w-3.5 h-3.5 text-gold-400" />
-            <span>Pre-Bid / Call (8, 10, 11, 12, 13):</span>
+            <span>Your Call:</span>
           </div>
 
           <div className="text-[11px] text-slate-300">
             {highestBid > 0 ? (
               <span>
-                Current High: <strong className="text-gold-300">{highestBid}</strong> by{' '}
+                High Bid: <strong className="text-gold-300">{highestBid}</strong> by{' '}
                 <strong
                   className={
                     highestBidder === 'south' || highestBidder === 'north'
@@ -64,17 +64,17 @@ export const InlineControls: React.FC<InlineControlsProps> = ({
               </span>
             ) : isOpeningBidder ? (
               <span className="text-emerald-400 font-semibold">
-                Opening Bid: Call 8, 10, 11, 12, or 13
+                Opening Bid: 8, 10, 11, 12, or 13
               </span>
             ) : (
               <span className="text-amber-300 font-medium">
-                Only opening bidder can call 8 (Must call 10+)
+                Must call 10+ (Only opening bidder can call 8)
               </span>
             )}
           </div>
         </div>
 
-        {/* 1-Tap Horizontal Bidding Buttons: 8, 10, 11, 12, 13 */}
+        {/* 1-Tap Horizontal Bidding Buttons: 8, 10, 11, 12, 13, Pass */}
         <div className="flex items-start gap-1.5 w-full">
           {bids.map((bid) => {
             const isSelectable = availableBids.includes(bid);
@@ -95,7 +95,7 @@ export const InlineControls: React.FC<InlineControlsProps> = ({
                       : `Must bid higher than ${highestBid}`
                   }
                   className={`
-                    w-full py-1.5 sm:py-2 px-1 rounded-xl font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-1
+                    w-full min-h-[40px] py-2 px-1 rounded-xl font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-0.5 active:scale-95
                     ${isSelectable
                       ? is13
                         ? 'bg-gradient-to-r from-amber-600 via-rose-600 to-amber-600 text-white hover:scale-105 shadow-card-glow ring-1 ring-gold-300 animate-pulse'
@@ -105,11 +105,11 @@ export const InlineControls: React.FC<InlineControlsProps> = ({
                   `}
                 >
                   <span>{bid}</span>
-                  {is13 && <Flame className="w-3.5 h-3.5 fill-gold-400 text-gold-400" />}
+                  {is13 && <Flame className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-gold-400 text-gold-400" />}
                 </button>
                 {is8Blocked && (
                   <span className="text-[8px] sm:text-[9px] text-amber-500/80 font-medium mt-0.5 leading-none text-center">
-                    Opening only
+                    Open only
                   </span>
                 )}
               </div>
@@ -120,30 +120,30 @@ export const InlineControls: React.FC<InlineControlsProps> = ({
           <div className="flex-1 flex flex-col items-center">
             <button
               onClick={onPass}
-              className="w-full py-1.5 sm:py-2 px-2 rounded-xl font-bold text-xs transition-all shadow bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 hover:border-slate-500"
+              className="w-full min-h-[40px] py-2 px-2 rounded-xl font-bold text-xs sm:text-sm transition-all shadow bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 hover:border-slate-500 active:scale-95"
             >
               Pass
             </button>
           </div>
         </div>
 
-        <div className="text-[10px] text-slate-400 text-center">
-          💡 Dealer makes bid n → next player deals at n - x. Dealer fails → deals again at 2n. Opponents make → dealer at x + n. 52+ pts loses!
+        <div className="text-[10px] text-slate-400 text-center leading-snug">
+          💡 Bids 10+ reveal partner&apos;s Dummy hand after Trump is chosen. Opponents &gt;52 lose!
         </div>
       </div>
     );
   }
 
   if (phase === 'TRUMP_SELECTION') {
-    const suits: { suit: Suit; label: string; color: string; isMajor: boolean }[] = [
-      { suit: 'spades', label: 'Spades', color: 'text-slate-100', isMajor: true },
-      { suit: 'hearts', label: 'Hearts', color: 'text-rose-500', isMajor: true },
-      { suit: 'diamonds', label: 'Diamonds', color: 'text-rose-500', isMajor: false },
-      { suit: 'clubs', label: 'Clubs', color: 'text-slate-100', isMajor: false },
+    const suits: { suit: Suit; label: string; color: string }[] = [
+      { suit: 'spades', label: 'Spades', color: 'text-slate-100' },
+      { suit: 'hearts', label: 'Hearts', color: 'text-red-500' },
+      { suit: 'diamonds', label: 'Diamonds', color: fourColor ? 'text-blue-400' : 'text-red-500' },
+      { suit: 'clubs', label: 'Clubs', color: fourColor ? 'text-emerald-400' : 'text-slate-100' },
     ];
 
     return (
-      <div className="bg-slate-950/90 backdrop-blur-md border border-gold-500/70 rounded-2xl p-2.5 sm:p-3 shadow-2xl animate-fade-in flex flex-col items-center gap-2 max-w-lg mx-auto">
+      <div className="bg-slate-950/92 backdrop-blur-md border border-gold-500/70 rounded-2xl p-2.5 sm:p-3 shadow-2xl animate-fade-in flex flex-col items-center gap-2 max-w-lg mx-auto">
         <div className="flex items-center gap-1.5 text-xs text-gold-300 font-semibold">
           <Crown className="w-4 h-4 text-gold-400" />
           <span>You won the bid! Choose Trump Suit (हुक्म):</span>
@@ -155,7 +155,7 @@ export const InlineControls: React.FC<InlineControlsProps> = ({
             <button
               key={suit}
               onClick={() => onSelectTrump(suit)}
-              className="flex-1 py-1.5 sm:py-2.5 px-2 rounded-xl bg-slate-900 hover:bg-felt-800 border-2 border-slate-700 hover:border-gold-400 text-slate-200 transition-all flex flex-col items-center justify-center shadow hover:scale-105"
+              className="flex-1 min-h-[54px] py-2 px-2 rounded-xl bg-slate-900 hover:bg-felt-800 border-2 border-slate-700 hover:border-gold-400 text-slate-200 transition-all flex flex-col items-center justify-center shadow hover:scale-105 active:scale-95"
             >
               <span className={`text-2xl ${color} leading-none mb-0.5`}>
                 {SUIT_SYMBOLS[suit]}

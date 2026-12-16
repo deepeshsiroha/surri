@@ -9,24 +9,23 @@ A dealer-centric, trick-taking Indian variant of Spades built with **React**, **
 - **4 Players in 2 Partnerships**:
   - **Team US**: You (South) & Partner Arjun (North)
   - **Team THEM**: Vikram (West) & Kabir (East)
-- **Pre-Bid Signals**:
-  - Communicate hand strength before placing bids: `Major` (♠/♥ strength), `Minor` (♣/♦ strength), or `Pass` (low support).
-  - Interact with AI partner to ask for recommendations.
-- **Bidding Phase**:
-  - Bids start at **10** tricks (range 10–13), with **8** available in forced dealer situations if all other players pass.
-  - The winning bidder chooses any suit as **Trump** (♠, ♥, ♦, or ♣).
-- **The Bid 10+ Dummy Hand Rule**:
-  - When a player bids 10 or more and wins the contract, their partner's hand is laid face-up on the table as a **Dummy Hand**, and the bidder controls both their own and their partner's cards!
+- **Surri Bidding Ladder (8, 10, 11, 12, 13)**:
+  - **Exclusive Opening Bid 8**: Only the opening bidder (clockwise next to the dealer) may call **8** on the first call. Every subsequent call must be **10 or higher** and strictly above the previous bid until 3 consecutive passes.
+  - **Choose Trump**: Winning bidder picks any suit as **Trump** (`♠`, `♥`, `♦`, or `♣`).
+- **The Bid 10+ Dummy Hand Reveal**:
+  - Partner's cards remain private during bidding and are revealed face-up as a **Dummy Hand** only after the bidder selects a trump suit (for bids 10+). The bidder controls both hands!
 - **Bid 13 (Slam)**:
-  - High-stakes all-or-nothing bid: Win all 13 tricks to claim an instant victory, or lose even 1 trick to face instant defeat.
+  - High-stakes all-or-nothing bid: Win all 13 tricks for instant match victory, or lose even 1 trick for instant match defeat.
 - **TRAM (The Rest Are Mine)**:
-  - If a player holds unbeatable master cards during the round, they can click the **Claim TRAM** button to immediately sweep all remaining tricks.
-- **Dealer-Centric 52-Point Knockout Scoring**:
-  - Only the dealer's team tracks accumulated penalty points.
-  - Reaching **52 or more penalty points** results in that player being knocked out (Loss).
-  - The match concludes when one team forces **3 unique player knockouts** on the opposing team!
+  - While on lead with guaranteed master winners, tap **Claim TRAM** to sweep all remaining tricks immediately.
+- **Authentic Surri Dealing-Handoff & 52-Point Knockout**:
+  1. Initial dealer starts dealing at **$x = 0$**.
+  2. **Dealer makes bid $n$ at $x$**: Deal passes clockwise to the next player, dealing at **$n - x$**.
+  3. **Dealer fails bid $n$**: Same dealer retains the deal and deals again at **$x + 2n$** ($2n$ from 0).
+  4. **Non-dealing team bids $n$**: Dealer retains the deal at **$x + n$** if opponents make it, or **$x - 2n$** if opponents fail.
+  5. **Match Victory**: First team to push the opposing team **past 52 points ($> 52$)** wins!
 - **Built-in Web Audio API**:
-  - 100% self-contained synthesized audio effects for card deals, snaps, trick wins, trump fanfares, TRAM sweeps, and match celebrations.
+  - Self-contained synthesized sound effects for deals, bids, card plays, trick wins, trump fanfares, TRAM sweeps, and victories.
 
 ---
 
@@ -52,45 +51,25 @@ npm test
 ```bash
 npm run cap:build
 ```
-The optimized bundle will be created in `dist/` and synced into the `android/` native project.
+The optimized bundle is built into `dist/` and synced into the `android/` native project.
 
 ---
 
-## 📱 Building Android APK via GitHub Actions
+## 📱 Download or Build Android APK via GitHub Actions
 
-This repository is pre-configured with **Capacitor** and a **GitHub Actions CI/CD workflow** (`.github/workflows/build-apk.yml`) to automatically build an Android `.apk` whenever you push to GitHub!
+This repository is configured with **Capacitor** and **GitHub Actions** ([`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml)) to automatically test, bundle, and compile **`Surri-Android-Debug.apk`** on every push to `main`.
 
-### How to push and get your APK:
-
-1. **Initialize Git and commit**:
-   ```bash
-   git init
-   git add .
-   git commit -m "Surri Card Game with Android APK workflow"
-   ```
-
-2. **Add your GitHub remote repository**:
-   ```bash
-   git remote add origin https://github.com/<your-username>/<your-repo-name>.git
-   git branch -M main
-   git push -u origin main
-   ```
-
-3. **Download the APK**:
-   - Go to your repository on GitHub.
-   - Click the **Actions** tab at the top.
-   - Click on the latest **Build Android APK** workflow run.
-   - Under **Artifacts** at the bottom of the page, click **`surri-apk`** to download `app-debug.apk`.
-   - Install the APK directly on any Android phone!
+### Direct Download (Recommended):
+1. Open the **[Releases](../../releases)** page of the repository.
+2. Under **Surri Android APK (Latest)**, tap **`Surri-Android-Debug.apk`** to download directly onto your Android phone and install!
+3. *(Alternative)* Visit the **Actions** tab → click the latest **Build Android APK** run → download **`surri-apk`** under Artifacts.
 
 ---
 
 ## 🎮 How to Play
 
-1. **Signals**: Start the round by reviewing your 13 cards. Ask your partner Arjun for a signal or send your own signal (`Major`, `Minor`, or `Pass`).
-2. **Bidding**: Bid how many tricks (10 to 13) your team can win. If everyone passes to the dealer, the dealer is forced to bid at least 8.
-3. **Choose Trump**: If you win the bid, choose the trump suit.
-4. **Tricks**: The bidder leads the first trick. Follow suit if you have cards in the led suit; otherwise, trump in or discard.
-5. **Dummy Play**: If you bid 10+, click on valid cards in Arjun's dummy hand when it is his turn.
-6. **Claim TRAM**: Whenever your remaining cards are guaranteed winners, click **Claim TRAM** to sweep the rest of the tricks.
-7. **Scorebook**: Track the dealer's score toward 52 and work to survive while pushing opponents over 52!
+1. **Pre-Bid / Auction**: Call **8** (opening player only) or **10, 11, 12, 13**, or **Pass**.
+2. **Choose Trump**: If you win the bid, pick the trump suit (`♠`, `♥`, `♦`, `♣`).
+3. **Play Tricks**: Bidder leads first. Follow suit if able; otherwise trump (`★`) or discard. When you bid 10+, play from both your hand and Arjun's revealed Dummy hand!
+4. **Claim TRAM**: When leading guaranteed master cards, tap **TRAM** to claim remaining tricks.
+5. **Track the 52-Point Race**: Check the **Scorebook** anytime to inspect each round's $n - x$ / $2n$ / $x + n$ / $x - 2n$ deal handoff and progress toward 52!

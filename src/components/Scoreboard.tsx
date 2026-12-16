@@ -1,7 +1,8 @@
 import React from 'react';
 import { Player, PlayerId, RoundScore, TeamId } from '../game/types';
 import { KNOCKOUT_THRESHOLD } from '../game/scoring';
-import { Award, X, History, Trophy, TrendingUp, AlertTriangle, ShieldAlert } from 'lucide-react';
+import { getTeam } from '../game/rules';
+import { X, History, Trophy, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { SUIT_SYMBOLS } from '../game/deck';
 
 interface ScoreboardProps {
@@ -25,25 +26,26 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({
 }) => {
   if (!isOpen) return null;
 
-  const scoreDiff = teamScores.us - teamScores.them;
+  const dealerTeam = getTeam(dealer);
+  const currentDealAt = dealerTeam === 'us' ? teamScores.us : teamScores.them;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in">
-      <div className="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-gold-500 rounded-2xl max-w-3xl w-full p-6 shadow-2xl max-h-[90vh] flex flex-col">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-fade-in">
+      <div className="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-gold-500 rounded-2xl max-w-3xl w-full p-4 sm:p-6 shadow-2xl max-h-[90vh] flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
-          <div className="flex items-center gap-2">
-            <Trophy className="w-6 h-6 text-gold-400" />
-            <h2 className="text-xl font-bold font-serif text-gold-300">
-              Surri Scorebook (Knockout at 52 Pts)
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-4 gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Trophy className="w-5 h-5 sm:w-6 sm:h-6 text-gold-400 shrink-0" />
+            <h2 className="text-base sm:text-xl font-bold font-serif text-gold-300">
+              Surri Scorebook (52-Pt Knockout)
             </h2>
-            <span className="text-xs bg-gold-500/20 text-gold-300 px-2.5 py-0.5 rounded-full border border-gold-400/40 font-mono font-bold">
+            <span className="text-[11px] sm:text-xs bg-gold-500/20 text-gold-300 px-2.5 py-0.5 rounded-full border border-gold-400/40 font-mono font-bold">
               Round {currentRound}
             </span>
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -51,22 +53,24 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({
 
         <div className="overflow-y-auto space-y-4 pr-1">
           {/* Match Scoreboard Summary Cards: 52-Point Knockout Race */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
             {/* Team US */}
             <div
-              className={`bg-gradient-to-br from-emerald-950/50 via-slate-900 to-slate-950 border rounded-xl p-4 text-center shadow relative overflow-hidden ${
+              className={`bg-gradient-to-br from-emerald-950/50 via-slate-900 to-slate-950 border rounded-xl p-3.5 sm:p-4 text-center shadow relative overflow-hidden ${
                 teamScores.us >= 40
                   ? 'border-rose-500 ring-1 ring-rose-500/50'
                   : 'border-emerald-500/50'
               }`}
             >
               <div className="text-xs uppercase font-bold tracking-wider text-emerald-400 mb-1 flex items-center justify-center gap-1">
-                <span>Team You & Arjun (US)</span>
+                <span>Team You &amp; Arjun (US)</span>
                 {teamScores.us >= 40 && <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />}
               </div>
-              <div className="text-3xl font-black font-mono text-emerald-300 my-1">
+              <div className="text-2xl sm:text-3xl font-black font-mono text-emerald-300 my-1">
                 {teamScores.us}
-                <span className="text-xs font-sans font-normal text-slate-400 ml-1">/ 52 pts</span>
+                <span className="text-xs font-sans font-normal text-slate-400 ml-1">
+                  / {KNOCKOUT_THRESHOLD} pts
+                </span>
               </div>
               <div className="w-full bg-slate-800 rounded-full h-2 mt-2 overflow-hidden border border-slate-700">
                 <div
@@ -79,27 +83,29 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({
                 />
               </div>
               <div className="text-[10px] text-slate-400 mt-1">
-                {52 - teamScores.us > 0
-                  ? `${52 - teamScores.us} pts safe from knockout`
-                  : 'Knocked out (>52)!'}
+                {KNOCKOUT_THRESHOLD - teamScores.us >= 0
+                  ? `${KNOCKOUT_THRESHOLD - teamScores.us} pts below knockout`
+                  : `Knocked out (>${KNOCKOUT_THRESHOLD})!`}
               </div>
             </div>
 
             {/* Team THEM */}
             <div
-              className={`bg-gradient-to-br from-rose-950/50 via-slate-900 to-slate-950 border rounded-xl p-4 text-center shadow relative overflow-hidden ${
+              className={`bg-gradient-to-br from-rose-950/50 via-slate-900 to-slate-950 border rounded-xl p-3.5 sm:p-4 text-center shadow relative overflow-hidden ${
                 teamScores.them >= 40
                   ? 'border-rose-500 ring-1 ring-rose-500/50'
                   : 'border-rose-500/50'
               }`}
             >
               <div className="text-xs uppercase font-bold tracking-wider text-rose-400 mb-1 flex items-center justify-center gap-1">
-                <span>Team Vikram & Kabir (THEM)</span>
+                <span>Team Vikram &amp; Kabir (THEM)</span>
                 {teamScores.them >= 40 && <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />}
               </div>
-              <div className="text-3xl font-black font-mono text-rose-300 my-1">
+              <div className="text-2xl sm:text-3xl font-black font-mono text-rose-300 my-1">
                 {teamScores.them}
-                <span className="text-xs font-sans font-normal text-slate-400 ml-1">/ 52 pts</span>
+                <span className="text-xs font-sans font-normal text-slate-400 ml-1">
+                  / {KNOCKOUT_THRESHOLD} pts
+                </span>
               </div>
               <div className="w-full bg-slate-800 rounded-full h-2 mt-2 overflow-hidden border border-slate-700">
                 <div
@@ -112,24 +118,25 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({
                 />
               </div>
               <div className="text-[10px] text-slate-400 mt-1">
-                {52 - teamScores.them > 0
-                  ? `${52 - teamScores.them} pts safe from knockout`
-                  : 'Knocked out (>52)!'}
+                {KNOCKOUT_THRESHOLD - teamScores.them >= 0
+                  ? `${KNOCKOUT_THRESHOLD - teamScores.them} pts below knockout`
+                  : `Knocked out (>${KNOCKOUT_THRESHOLD})!`}
               </div>
             </div>
           </div>
 
           {/* Lead Status & Rule Banner */}
-          <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-black/60 border border-slate-800 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 px-3.5 py-2.5 rounded-xl bg-black/60 border border-slate-800 text-xs">
             <div className="flex items-center gap-1.5 font-semibold">
-              <ShieldAlert className="w-4 h-4 text-gold-400" />
+              <ShieldAlert className="w-4 h-4 text-gold-400 shrink-0" />
               <span className="text-slate-300 font-medium">
-                Knockout Goal: Drive opponents past 52 points to claim victory!
+                Dealer: <strong className="text-white">{players[dealer].name}</strong> (Dealing at{' '}
+                <strong className="text-gold-300">{currentDealAt}</strong>)
               </span>
             </div>
 
             <div className="text-[10px] text-amber-300 font-mono">
-              Dealer starts at 0 • Made: deals at (n - x) • Failed: 2n
+              Made: clockwise at (n - x) • Failed: same dealer at 2n
             </div>
           </div>
 
@@ -145,8 +152,8 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({
                 No completed rounds yet. Play round 1 to record match scores!
               </div>
             ) : (
-              <div className="border border-slate-800 rounded-xl overflow-hidden text-xs shadow">
-                <table className="w-full text-left">
+              <div className="border border-slate-800 rounded-xl overflow-x-auto text-xs shadow">
+                <table className="w-full min-w-[600px] text-left">
                   <thead className="bg-slate-800/90 text-slate-300 font-semibold border-b border-slate-700 text-[11px]">
                     <tr>
                       <th className="p-2 text-center">Rnd</th>
@@ -160,7 +167,6 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({
                   <tbody className="divide-y divide-slate-800/60 font-mono text-[11px]">
                     {roundScores.map((score) => {
                       const isUsBidder = score.bidderTeam === 'us';
-                      const isUsDealer = score.dealerTeam === 'us';
 
                       return (
                         <tr key={score.roundNumber} className="hover:bg-slate-800/40 transition-colors">
@@ -183,7 +189,7 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({
                                   : 'bg-rose-950/80 text-rose-300 border border-rose-500/40'
                               }`}
                             >
-                              by {isUsBidder ? 'Team US' : 'Team THEM'}
+                              {isUsBidder ? 'US' : 'THEM'}
                             </span>
                           </td>
                           <td className="p-2 text-center">
@@ -193,23 +199,23 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({
                           </td>
                           <td className="p-2 text-xs font-sans">
                             {score.outcomeType === 'dealer_made' && (
-                              <span className="text-emerald-400 font-semibold flex items-center gap-1">
-                                <span>Dealer made {score.bid} • Rotate deal to {score.nextDealer} at {score.nextDealerScore} ({score.bid} - {score.dealerScoreBefore})</span>
+                              <span className="text-emerald-400 font-semibold">
+                                Dealer made {score.bid} • Pass to {score.nextDealer} at {score.nextDealerScore} ({score.bid} - {score.dealerScoreBefore})
                               </span>
                             )}
                             {score.outcomeType === 'dealer_failed' && (
-                              <span className="text-rose-400 font-semibold flex items-center gap-1">
-                                <span>Dealer failed {score.bid} • Retain deal at {score.nextDealerScore} ({score.dealerScoreBefore} + {score.bid * 2})</span>
+                              <span className="text-rose-400 font-semibold">
+                                Dealer failed {score.bid} • Retain at {score.nextDealerScore} ({score.dealerScoreBefore} + {score.bid * 2})
                               </span>
                             )}
                             {score.outcomeType === 'opponent_made' && (
-                              <span className="text-amber-400 font-semibold flex items-center gap-1">
-                                <span>Opponents made {score.bid} • Retain deal at {score.nextDealerScore} ({score.dealerScoreBefore} + {score.bid})</span>
+                              <span className="text-amber-400 font-semibold">
+                                Opponents made {score.bid} • Retain at {score.nextDealerScore} ({score.dealerScoreBefore} + {score.bid})
                               </span>
                             )}
                             {score.outcomeType === 'opponent_failed' && (
-                              <span className="text-sky-400 font-semibold flex items-center gap-1">
-                                <span>Opponents failed {score.bid} • Retain deal at {score.nextDealerScore} ({score.dealerScoreBefore} - {score.bid * 2})</span>
+                              <span className="text-sky-400 font-semibold">
+                                Opponents failed {score.bid} • Retain at {score.nextDealerScore} ({score.dealerScoreBefore} - {score.bid * 2})
                               </span>
                             )}
                           </td>

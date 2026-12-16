@@ -7,6 +7,9 @@ on:
       - master
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     name: Build Android Debug APK
@@ -24,6 +27,9 @@ jobs:
 
       - name: Install Node Dependencies
         run: npm ci
+
+      - name: Run Unit Tests
+        run: npm test
 
       - name: Build Web Application
         run: npm run build
@@ -46,9 +52,25 @@ jobs:
           cd android
           ./gradlew assembleDebug --no-daemon
 
+      - name: Package APK with Friendly Filename
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Surri-Android-Debug.apk
+
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: surri-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 30
+          path: Surri-Android-Debug.apk
+          retention-days: 90
+
+      - name: Publish Direct Download APK Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: Surri Android APK (Latest)
+          body: |
+            Automated Surri Android build from commit `${{ github.sha }}`.
+            Download **`Surri-Android-Debug.apk`** directly below to install on your Android device!
+          files: Surri-Android-Debug.apk
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -60,17 +60,18 @@ export function calculateRoundScore(
   let newTotalScoreThem = currentScoreThem;
   let notes = '';
   let instantWinner: TeamId | null = null;
+  let slamNote: string | null = null;
 
   // Handle Bid 13 Slam instant win/loss
   if (contract.isBid13) {
     if (bidderTricks === 13) {
       instantWinner = bidderTeam;
-      notes = `Bid 13 Slam succeeded! Instant victory (+13) for ${
+      slamNote = `Bid 13 Slam succeeded (13/13 tricks)! Instant match victory for ${
         bidderTeam === 'us' ? 'Team US' : 'Team THEM'
       }!`;
     } else {
       instantWinner = bidderTeam === 'us' ? 'them' : 'us';
-      notes = `Bid 13 Slam failed (${bidderTricks}/13 tricks)! Instant defeat for ${
+      slamNote = `Bid 13 Slam failed (${bidderTricks}/13 tricks)! Instant match defeat for ${
         bidderTeam === 'us' ? 'Team US' : 'Team THEM'
       }!`;
     }
@@ -148,6 +149,10 @@ export function calculateRoundScore(
         bidderTeam === 'us' ? 'Team US' : 'Team THEM'
       }) failed bid ${n}! Dealer deals again at ${nextDealerScore} (${x} - ${2 * n})!`;
     }
+  }
+
+  if (slamNote) {
+    notes = slamNote;
   }
 
   const pointsAddedUs = newTotalScoreUs - currentScoreUs;

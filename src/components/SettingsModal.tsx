@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { GameSettings } from '../game/types';
 import { Settings, Volume2, VolumeX, Gauge, MessageSquare, RotateCcw, X, Eye } from 'lucide-react';
 
@@ -17,11 +17,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateSettings,
   onResetMatch,
 }) => {
+  const [confirmReset, setConfirmReset] = useState(false);
+
   if (!isOpen) return null;
 
+  const handleClose = () => {
+    setConfirmReset(false);
+    onClose();
+  };
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-      <div className="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-gold-500 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-fade-in">
+      <div className="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-gold-500 rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
           <div className="flex items-center gap-2">
@@ -31,8 +38,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </h2>
           </div>
           <button
-            onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            onClick={handleClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -143,25 +150,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {/* Reset Match Button */}
           <div className="pt-2">
-            <button
-              onClick={() => {
-                if (window.confirm('Are you sure you want to reset the entire match?')) {
-                  onResetMatch();
-                  onClose();
-                }
-              }}
-              className="w-full flex items-center justify-center gap-2 p-2.5 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 border border-rose-600/50 text-rose-300 font-bold text-xs transition-colors"
-            >
-              <RotateCcw className="w-4 h-4" />
-              Reset Current Match & Scores
-            </button>
+            {!confirmReset ? (
+              <button
+                onClick={() => setConfirmReset(true)}
+                className="w-full flex items-center justify-center gap-2 p-2.5 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 border border-rose-600/50 text-rose-300 font-bold text-xs transition-colors"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Reset Current Match &amp; Scores
+              </button>
+            ) : (
+              <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-500 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-rose-200">
+                  Reset all scores to 0?
+                </span>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => setConfirmReset(false)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200 text-[11px] font-semibold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => {
+                      setConfirmReset(false);
+                      onResetMatch();
+                      onClose();
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                  >
+                    Confirm
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
         {/* Footer */}
         <div className="mt-5 pt-3 border-t border-slate-800 flex justify-end">
           <button
-            onClick={onClose}
+            onClick={handleClose}
             className="bg-gold-500 hover:bg-gold-400 text-slate-950 font-bold text-xs px-5 py-2 rounded-xl transition-colors shadow"
           >
             Done

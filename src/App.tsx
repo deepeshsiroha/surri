@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import {
   Card,
@@ -9,7 +9,6 @@ import {
   Player,
   PlayerId,
   RoundScore,
-  SignalType,
   Suit,
   TeamId,
   Trick,
@@ -45,6 +44,27 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
+
+const SETTINGS_STORAGE_KEY = 'surri_settings_v1';
+
+const DEFAULT_SETTINGS: GameSettings = {
+  speed: 'normal',
+  soundEnabled: true,
+  botCommentary: true,
+  fourColorDeck: true,
+};
+
+function loadInitialSettings(): GameSettings {
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(SETTINGS_STORAGE_KEY) : null;
+    if (raw) {
+      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    }
+  } catch {
+    // Ignore storage read errors in restricted WebViews
+  }
+  return DEFAULT_SETTINGS;
+}
 
 const INITIAL_PLAYERS: Record<PlayerId, Player> = {
   south: {
@@ -98,13 +118,8 @@ const INITIAL_PLAYERS: Record<PlayerId, Player> = {
 };
 
 export const App: React.FC = () => {
-  // Game Settings
-  const [settings, setSettings] = useState<GameSettings>({
-    speed: 'normal',
-    soundEnabled: true,
-    botCommentary: true,
-    fourColorDeck: true,
-  });
+  // Game Settings (persisted locally)
+  const [settings, setSettings] = useState<GameSettings>(loadInitialSettings);
 
   // Modals
   const [isScoreboardOpen, setIsScoreboardOpen] = useState(false);
@@ -146,10 +161,46 @@ export const App: React.FC = () => {
   });
   const [roundSummaryNote, setRoundSummaryNote] = useState('');
 
-  // Audio synch
+  // Track active round timers so resets never suffer stale callbacks
+  const roundTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const scheduleRoundTimer = (fn: () => void, ms: number) => {
+    const id = setTimeout(fn, ms);
+    roundTimersRef.current.push(id);
+    return id;
+  };
+
+  const clearRoundTimers = () => {
+    roundTimersRef.current.forEach((id) => clearTimeout(id));
+    roundTimersRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => clearRoundTimers();
+  }, []);
+
+  // Audio synch & Settings persistence
   useEffect(() => {
     sounds.enabled = settings.soundEnabled;
-  }, [settings.soundEnabled]);
+    try {
+      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [settings]);
+
+  // Close open modals with Escape key
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (isTRAMModalOpen) setIsTRAMModalOpen(false);
+      else if (isSettingsOpen) setIsSettingsOpen(false);
+      else if (isRulesOpen) setIsRulesOpen(false);
+      else if (isScoreboardOpen) setIsScoreboardOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isTRAMModalOpen, isSettingsOpen, isRulesOpen, isScoreboardOpen]);
 
   // Delay helper based on speed
   const getDelay = (type: 'bot_play' | 'trick_resolve' | 'deal'): number => {
@@ -162,16 +213,17 @@ export const App: React.FC = () => {
   };
 
   // Chat bubble helper
-  const showBubble = (player: PlayerId, text: string, duration = 3000) => {
+  const showBubble = (player: PlayerId, text: string, duration = 2600) => {
     if (!settings.botCommentary && !players[player].isHuman) return;
     setChatBubbles((prev) => ({ ...prev, [player]: text }));
-    setTimeout(() => {
+    scheduleRoundTimer(() => {
       setChatBubbles((prev) => ({ ...prev, [player]: null }));
     }, duration);
   };
 
   // Start a fresh round
   const startNewRound = (overrideDealer?: PlayerId) => {
+    clearRoundTimers();
     const activeDealer = overrideDealer || dealer;
     if (overrideDealer && overrideDealer !== dealer) {
       setDealer(overrideDealer);
@@ -196,6 +248,7 @@ export const App: React.FC = () => {
     setHighestBidder(null);
     setLastTrickWinner(null);
     setRoundSummaryNote('');
+    setChatBubbles({ south: null, west: null, north: null, east: null });
 
     const firstBidder = getNextPlayer(activeDealer);
     setCurrentTurn(firstBidder);
@@ -204,6 +257,7 @@ export const App: React.FC = () => {
 
   // Reset entire match
   const resetMatch = () => {
+    clearRoundTimers();
     setPlayers(INITIAL_PLAYERS);
     setRoundNumber(1);
     setDealer('south');
@@ -234,8 +288,11 @@ export const App: React.FC = () => {
     const partnerId = getPartner(botId);
     const partnerSig = players[partnerId].signal;
     const availableBids = getAvailableBids(botId, dealer, highestBid, biddingHistory.length);
+    const isPartnerHighest = highestBidder !== null && getTeam(highestBidder) === getTeam(botId);
 
-    const bidResult = chooseBid(botHand, partnerSig, highestBid, availableBids);
+    const bidResult = chooseBid(botHand, partnerSig, highestBid, availableBids, {
+      isPartnerHighest,
+    });
 
     if (bidResult === 'pass') {
       handleBidAction(botId, 'pass');
@@ -251,6 +308,7 @@ export const App: React.FC = () => {
   };
 
   const handleBidAction = (playerId: PlayerId, bid: number | 'pass') => {
+    if (phase !== 'BIDDING') return;
     sounds.playBid();
 
     setPlayers((prev) => ({
@@ -266,10 +324,11 @@ export const App: React.FC = () => {
 
       // Case 1: All 4 players passed from the start without any bid -> Redeal fresh round
       if (highestBidder === null && nextPasses >= 4) {
-        showBubble(dealer, 'All 4 players passed! Redealing hands...');
-        setTimeout(() => {
-          startNewRound();
-        }, 1500);
+        setPhase('DEALING');
+        showBubble(dealer, 'All 4 passed! Redealing...');
+        scheduleRoundTimer(() => {
+          startNewRound(dealer);
+        }, 1200);
         return;
       }
 
@@ -379,21 +438,18 @@ export const App: React.FC = () => {
     if (newPlayedCards.length === 4) {
       // Trick is complete!
       const { winner } = determineTrickWinner(newPlayedCards, trumpSuit);
-      setCurrentTrick({
+      const completedTrick: Trick = {
         leadSuit,
         cards: newPlayedCards,
         winner,
-      });
+      };
+      setCurrentTrick(completedTrick);
 
       setPhase('TRICK_RESOLVING');
       setLastTrickWinner(winner);
 
-      setTimeout(() => {
-        resolveCompletedTrick(winner, {
-          leadSuit,
-          cards: newPlayedCards,
-          winner,
-        });
+      scheduleRoundTimer(() => {
+        resolveCompletedTrick(winner, completedTrick);
       }, getDelay('trick_resolve'));
     } else {
       // Advance to next player
@@ -409,6 +465,8 @@ export const App: React.FC = () => {
   const resolveCompletedTrick = (winner: PlayerId, completedTrick: Trick) => {
     sounds.playTrickWon();
 
+    const updatedHistory = [...trickHistory, completedTrick];
+
     // Award trick to winner
     setPlayers((prev) => ({
       ...prev,
@@ -418,14 +476,16 @@ export const App: React.FC = () => {
       },
     }));
 
-    setTrickHistory((prev) => [...prev, completedTrick]);
+    setTrickHistory(updatedHistory);
     setCurrentTrick({ leadSuit: null, cards: [], winner: null });
 
     // Check if round is over (13 tricks completed)
-    const totalTricksPlayed = trickHistory.length + 1;
-
-    if (totalTricksPlayed >= 13) {
-      finalizeRound(winner);
+    if (updatedHistory.length >= 13) {
+      const tricksUs = updatedHistory.filter(
+        (t) => t.winner === 'south' || t.winner === 'north'
+      ).length;
+      const tricksThem = updatedHistory.length - tricksUs;
+      finalizeRound({ us: tricksUs, them: tricksThem });
     } else {
       // Winner of previous trick leads next trick
       setCurrentTurn(winner);
@@ -435,7 +495,7 @@ export const App: React.FC = () => {
 
   // --- TRAM (The Rest Are Mine) ---
   const handleCheckTRAM = () => {
-    if (!trumpSuit) return;
+    if (!trumpSuit || currentTrick.cards.length > 0) return;
     const allRemainingHands: Record<PlayerId, Card[]> = {
       south: players.south.hand,
       west: players.west.hand,
@@ -460,8 +520,13 @@ export const App: React.FC = () => {
     sounds.playTram();
     confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
 
-    // Award all remaining cards as tricks to Team US
-    const remainingTricks = players.south.hand.length;
+    // Award all remaining tricks cleanly to Team US (preventing any closure drift)
+    const remainingTricks = 13 - trickHistory.length;
+    const tricksUsSoFar = trickHistory.filter(
+      (t) => t.winner === 'south' || t.winner === 'north'
+    ).length;
+    const tricksThemSoFar = trickHistory.length - tricksUsSoFar;
+    const finalTricksUs = tricksUsSoFar + remainingTricks;
 
     setPlayers((prev) => ({
       ...prev,
@@ -471,33 +536,24 @@ export const App: React.FC = () => {
       east: { ...prev.east, hand: [] },
     }));
 
+    setPhase('TRICK_RESOLVING');
     showBubble('south', 'The Rest Are Mine! TRAM Claimed!');
 
-    setTimeout(() => {
-      finalizeRound('south');
-    }, 1200);
+    scheduleRoundTimer(() => {
+      finalizeRound({ us: finalTricksUs, them: tricksThemSoFar });
+    }, 1100);
   };
 
   // --- FINALIZE ROUND & SCORING ---
-  const finalizeRound = (finalTrickWinner: PlayerId) => {
+  const finalizeRound = (finalTricks: { us: number; them: number }) => {
     setPhase('ROUND_OVER');
-
-    // Calculate tricks
-    const tricksUs =
-      players.south.tricksWon +
-      players.north.tricksWon +
-      (finalTrickWinner === 'south' || finalTrickWinner === 'north' ? 1 : 0);
-    const tricksThem =
-      players.west.tricksWon +
-      players.east.tricksWon +
-      (finalTrickWinner === 'west' || finalTrickWinner === 'east' ? 1 : 0);
 
     const { roundScore, result } = calculateRoundScore(
       roundNumber,
       dealer,
       contract!,
-      tricksUs,
-      tricksThem,
+      finalTricks.us,
+      finalTricks.them,
       teamScores.us,
       teamScores.them
     );
@@ -544,8 +600,11 @@ export const App: React.FC = () => {
     startNewRound(pendingNextDealer);
   };
 
-  // Check valid cards for human player and partner dummy
-  const isDummyRevealed = phase === 'PLAYING' && !!contract?.isDummyActive && trumpSuit !== null;
+  // Check valid cards for human player and partner dummy (keep Dummy visible during trick resolving too!)
+  const isDummyRevealed =
+    (phase === 'PLAYING' || phase === 'TRICK_RESOLVING') &&
+    !!contract?.isDummyActive &&
+    trumpSuit !== null;
   const humanHand = sortHand(players.south.hand);
   const playableSouthCards =
     phase === 'PLAYING' && currentTurn === 'south'
@@ -561,6 +620,7 @@ export const App: React.FC = () => {
   const canAttemptTRAM =
     phase === 'PLAYING' &&
     trumpSuit !== null &&
+    currentTrick.cards.length === 0 &&
     (currentTurn === 'south' || (currentTurn === 'north' && isSouthDummyController)) &&
     players.south.hand.length >= 2;
 
@@ -573,34 +633,60 @@ export const App: React.FC = () => {
 
   const totalUsTricks = players.south.tricksWon + players.north.tricksWon;
   const totalThemTricks = players.west.tricksWon + players.east.tricksWon;
+  const dealerTeamScore = getTeam(dealer) === 'us' ? teamScores.us : teamScores.them;
+  const latestRoundScore = roundScores[roundScores.length - 1];
+
+  const biddingBanner =
+    phase === 'DEALING'
+      ? 'All 4 passed — Redealing hands...'
+      : phase === 'BIDDING'
+      ? highestBid > 0 && highestBidder
+        ? `High Bid: ${highestBid} (${getTeam(highestBidder) === 'us' ? 'Team US' : 'Team THEM'}) • ${players[currentTurn].name}'s call`
+        : biddingHistory.length === 0
+        ? `Opening Call: ${players[currentTurn].name} (8 or 10+)`
+        : `No bids yet • ${players[currentTurn].name}'s call (10+)`
+      : null;
+
+  const endedBySlam = Boolean(
+    latestRoundScore &&
+      contract?.isBid13 &&
+      teamScores.us <= KNOCKOUT_THRESHOLD &&
+      teamScores.them <= KNOCKOUT_THRESHOLD
+  );
+
+  const getHandSpacingClass = (count: number) => {
+    if (count <= 3) return 'gap-2.5 sm:gap-4 md:gap-5';
+    if (count <= 6) return 'gap-1 sm:gap-2.5 md:gap-3';
+    if (count <= 9) return '-space-x-4 sm:-space-x-4 md:-space-x-5 lg:hover:-space-x-1';
+    if (count <= 11) return '-space-x-6 sm:-space-x-6 md:-space-x-7 lg:hover:-space-x-2';
+    return '-space-x-[27px] sm:-space-x-6 md:-space-x-7 lg:hover:-space-x-2';
+  };
 
   return (
-    <div className="min-h-screen flex flex-col justify-between p-2 sm:p-4 relative overflow-hidden select-none">
+    <div className="h-[100dvh] w-full flex flex-col justify-between p-1.5 sm:p-3 md:p-4 relative overflow-hidden select-none safe-area-shell">
       {/* Top App Bar */}
-      <header className="flex items-center justify-between px-3 py-2 rounded-2xl bg-black/50 backdrop-blur-md border border-gold-500/30 shadow-lg z-20">
+      <header className="flex items-center justify-between px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-2xl bg-black/55 backdrop-blur-md border border-gold-500/30 shadow-lg z-20 shrink-0">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-felt-700 border border-gold-400 flex items-center justify-center font-serif font-black text-gold-300 text-sm shadow">
+          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-felt-700 border border-gold-400 flex items-center justify-center font-serif font-black text-gold-300 text-xs sm:text-sm shadow">
             ♠
           </div>
           <div>
-            <h1 className="text-sm sm:text-base font-bold font-serif text-gold-300 tracking-wide flex items-center gap-1.5">
+            <h1 className="text-xs sm:text-base font-bold font-serif text-gold-300 tracking-wide flex items-center gap-1.5">
               SURRI
               <span className="text-[10px] font-sans bg-gold-400/20 text-gold-300 px-1.5 py-0.5 rounded border border-gold-400/40">
-                Round {roundNumber}
+                Rnd {roundNumber}
               </span>
               <span className="hidden sm:inline-flex text-[10px] font-sans bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded border border-amber-400/40 font-semibold items-center gap-1">
                 <span>Dealer:</span>
                 <strong className="text-white">{players[dealer].name}</strong>
-                <span className="text-amber-200">
-                  (Dealing at {getTeam(dealer) === 'us' ? teamScores.us : teamScores.them})
-                </span>
+                <span className="text-amber-200">(at {dealerTeamScore})</span>
               </span>
             </h1>
           </div>
         </div>
 
-        {/* Live Contract & Score Ticker */}
-        <div className="hidden sm:flex items-center gap-4 text-xs">
+        {/* Live Contract & Score Ticker (Desktop/Tablet) */}
+        <div className="hidden sm:flex items-center gap-3 md:gap-4 text-xs">
           {contract && (
             <div className="flex items-center gap-2 bg-felt-900/80 px-3 py-1 rounded-xl border border-felt-600">
               <span className="text-slate-300">Contract:</span>
@@ -639,7 +725,7 @@ export const App: React.FC = () => {
                 {teamScores.them}/52 THEM
               </span>
             </div>
-            {phase === 'PLAYING' && (
+            {(phase === 'PLAYING' || phase === 'TRICK_RESOLVING') && (
               <div className="hidden md:flex items-center gap-1.5 bg-felt-900/80 px-2.5 py-1 rounded-xl border border-felt-600 font-mono text-[11px] text-slate-300">
                 <span>Tricks:</span>
                 <strong className="text-emerald-400">{totalUsTricks}</strong>
@@ -651,18 +737,17 @@ export const App: React.FC = () => {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-1.5">
-          {/* Quick 4-Color Deck Toggle */}
+        <div className="flex items-center gap-1 sm:gap-1.5">
           <button
             onClick={() => setSettings((s) => ({ ...s, fourColorDeck: !s.fourColorDeck }))}
-            className={`px-2.5 py-1.5 rounded-xl border transition-all flex items-center gap-1.5 text-xs font-bold shadow ${
+            className={`px-2 py-1.5 rounded-xl border transition-all flex items-center gap-1 text-xs font-bold shadow ${
               settings.fourColorDeck
                 ? 'bg-amber-950/70 border-amber-400 text-amber-300 ring-1 ring-amber-400/40'
                 : 'bg-slate-800 hover:bg-slate-700 text-slate-400 border-slate-700'
             }`}
             title="Toggle 4-Color High Visibility Deck"
           >
-            <span className="font-mono text-sm leading-none">♠♥♣♦</span>
+            <span className="font-mono text-xs sm:text-sm leading-none">♠♥♣♦</span>
             <span className="hidden lg:inline text-[11px]">
               {settings.fourColorDeck ? '4-Color' : '2-Color'}
             </span>
@@ -670,7 +755,7 @@ export const App: React.FC = () => {
 
           <button
             onClick={() => setIsScoreboardOpen(true)}
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-gold-300 border border-slate-700 transition-colors flex items-center gap-1 text-xs font-semibold shadow"
+            className="p-1.5 sm:p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-gold-300 border border-slate-700 transition-colors flex items-center gap-1 text-xs font-semibold shadow"
             title="Scorebook"
           >
             <Trophy className="w-4 h-4 text-gold-400" />
@@ -679,7 +764,7 @@ export const App: React.FC = () => {
 
           <button
             onClick={() => setIsRulesOpen(true)}
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors flex items-center gap-1 text-xs font-semibold shadow"
+            className="p-1.5 sm:p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors flex items-center gap-1 text-xs font-semibold shadow"
             title="How to Play"
           >
             <HelpCircle className="w-4 h-4 text-sky-400" />
@@ -688,7 +773,7 @@ export const App: React.FC = () => {
 
           <button
             onClick={() => setIsSettingsOpen(true)}
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors shadow"
+            className="p-1.5 sm:p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors shadow"
             title="Settings"
           >
             <Settings className="w-4 h-4 text-slate-300" />
@@ -696,15 +781,40 @@ export const App: React.FC = () => {
         </div>
       </header>
 
+      {/* Compact Mobile HUD Strip (< 640px) so Dealer, Score/52 & Tricks are always visible */}
+      <div className="flex sm:hidden items-center justify-between gap-2 px-2.5 py-1 mt-1 rounded-xl bg-black/55 border border-slate-800 text-[11px] font-mono shrink-0 z-20">
+        <div className="text-amber-300 font-sans font-semibold truncate">
+          D: <strong className="text-white">{players[dealer].name}</strong>{' '}
+          <span className="text-amber-200">({dealerTeamScore})</span>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className={teamScores.us >= 40 ? 'text-amber-400 font-bold animate-pulse' : 'text-emerald-400 font-bold'}>
+            US {teamScores.us}/52
+          </span>
+          <span className="text-slate-500">:</span>
+          <span className={teamScores.them >= 40 ? 'text-amber-400 font-bold animate-pulse' : 'text-rose-400 font-bold'}>
+            {teamScores.them}/52 THEM
+          </span>
+        </div>
+
+        {(phase === 'PLAYING' || phase === 'TRICK_RESOLVING') && (
+          <div className="text-slate-300 shrink-0">
+            T:<strong className="text-emerald-400 ml-0.5">{totalUsTricks}</strong>-
+            <strong className="text-rose-400">{totalThemTricks}</strong>
+          </div>
+        )}
+      </div>
+
       {/* Main Game Arena / Table */}
-      <main className="flex-1 flex items-center justify-center my-2 relative">
-        <div className="w-full max-w-5xl md:max-w-6xl h-[84vh] min-h-[660px] max-h-[780px] rounded-[40px] felt-table wood-rail relative flex items-center justify-center p-3 sm:p-6 overflow-hidden">
-          {/* North Seat (Partner Arjun) */}
+      <main className="flex-1 min-h-0 flex items-center justify-center my-1 sm:my-2 relative">
+        <div className="w-full max-w-5xl md:max-w-6xl h-full max-h-[820px] rounded-[26px] sm:rounded-[40px] felt-table wood-rail relative flex items-center justify-center p-2 sm:p-6 overflow-hidden">
+          {/* North Seat (Partner Arjun): desktop always visible; on mobile hidden when Dummy header integrates Arjun */}
           <div
             className={`absolute z-30 transition-all duration-300 ${
               isDummyRevealed
-                ? 'top-2 left-2 sm:top-4 sm:left-6'
-                : 'top-2 sm:top-4 left-1/2 -translate-x-1/2'
+                ? 'hidden sm:block sm:top-4 sm:left-6'
+                : 'top-1.5 sm:top-4 left-1/2 -translate-x-1/2'
             }`}
           >
             <PlayerSeat
@@ -721,37 +831,31 @@ export const App: React.FC = () => {
 
           {/* North Partner Revealed Dummy Hand (Top Fan - Shown in Similar Manner as Mine) */}
           {isDummyRevealed && (
-            <div className="absolute top-2 sm:top-3 left-1/2 -translate-x-1/2 z-20 w-full max-w-5xl px-2 sm:px-4 flex flex-col items-center">
+            <div className="absolute top-1.5 sm:top-3 left-1/2 -translate-x-1/2 z-20 w-full max-w-5xl px-1 sm:px-4 flex flex-col items-center">
               {/* Dummy Hand Status Header Badge */}
-              <div className="flex items-center gap-1.5 mb-1 px-3 py-0.5 rounded-full bg-black/80 border border-gold-400/50 text-gold-300 text-xs font-semibold shadow backdrop-blur-sm">
-                <Sparkles className="w-3.5 h-3.5 text-gold-400" />
-                <span>Partner Arjun's Hand (Dummy)</span>
+              <div className="flex items-center gap-1 sm:gap-1.5 mb-0.5 sm:mb-1 px-2.5 sm:px-3 py-0.5 rounded-full bg-black/80 border border-gold-400/50 text-gold-300 text-[10px] sm:text-xs font-semibold shadow backdrop-blur-sm max-w-[96%]">
+                <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-gold-400 shrink-0" />
+                <span className="truncate">
+                  Partner Arjun (Dummy){dealer === 'north' ? ' [D]' : ''}
+                </span>
                 {isSouthDummyController && (
                   <span
-                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded border transition-all ${
+                    className={`text-[9px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded border transition-all shrink-0 ${
                       currentTurn === 'north'
                         ? 'bg-amber-500 text-slate-950 border-amber-300 animate-pulse font-black'
                         : 'bg-emerald-950/70 text-emerald-400 border-emerald-500/40'
                     }`}
                   >
-                    {currentTurn === 'north' ? '👉 Your Turn to Play Card' : 'Controlled by You'}
+                    {currentTurn === 'north' ? 'Your Turn' : 'Your Dummy'}
                   </span>
                 )}
               </div>
 
               {/* Dynamic Spaced Cards - Identical to South's Hand */}
               <div
-                className={`flex items-center overflow-visible py-2 transition-all duration-300 ${
-                  dummyHand.length <= 3
-                    ? 'gap-3 sm:gap-4 md:gap-5'
-                    : dummyHand.length <= 6
-                    ? 'gap-1.5 sm:gap-2.5 md:gap-3'
-                    : dummyHand.length <= 9
-                    ? '-space-x-3 sm:-space-x-4 md:-space-x-5 hover:-space-x-1'
-                    : dummyHand.length <= 11
-                    ? '-space-x-5 sm:-space-x-6 md:-space-x-7 hover:-space-x-2'
-                    : '-space-x-6 sm:-space-x-7 md:-space-x-8 hover:-space-x-2'
-                }`}
+                className={`flex items-center justify-center overflow-visible py-1 sm:py-2 transition-all duration-300 ${getHandSpacingClass(
+                  dummyHand.length
+                )}`}
               >
                 {dummyHand.map((card, idx) => {
                   const isPlayable =
@@ -767,7 +871,7 @@ export const App: React.FC = () => {
                     <div
                       key={card.id}
                       className={`transition-all duration-200 ${
-                        isNewSuit && dummyHand.length > 6 ? 'ml-2.5 sm:ml-3.5 md:ml-4' : ''
+                        isNewSuit && dummyHand.length > 6 ? 'ml-1 sm:ml-2.5 md:ml-3.5' : ''
                       }`}
                     >
                       <CardView
@@ -780,7 +884,7 @@ export const App: React.FC = () => {
                         onClick={() => isPlayable && executePlayCard('north', card)}
                         className={`transition-all duration-200 ${
                           isPlayable
-                            ? 'translate-y-2 ring-2 ring-amber-400 shadow-card-glow cursor-pointer'
+                            ? 'translate-y-1.5 sm:translate-y-2 ring-2 ring-amber-400 shadow-card-glow cursor-pointer'
                             : ''
                         }`}
                       />
@@ -792,7 +896,7 @@ export const App: React.FC = () => {
           )}
 
           {/* West Seat (Opponent Vikram) */}
-          <div className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-10">
+          <div className="absolute left-1 sm:left-4 top-[44%] sm:top-1/2 -translate-y-1/2 z-10">
             <PlayerSeat
               player={players.west}
               isCurrentTurn={currentTurn === 'west'}
@@ -803,7 +907,7 @@ export const App: React.FC = () => {
           </div>
 
           {/* East Seat (Opponent Kabir) */}
-          <div className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-10">
+          <div className="absolute right-1 sm:right-4 top-[44%] sm:top-1/2 -translate-y-1/2 z-10">
             <PlayerSeat
               player={players.east}
               isCurrentTurn={currentTurn === 'east'}
@@ -826,21 +930,22 @@ export const App: React.FC = () => {
               tricksUs={totalUsTricks}
               tricksThem={totalThemTricks}
               fourColor={settings.fourColorDeck}
+              biddingBanner={biddingBanner}
             />
           </div>
 
-          {/* Callbreak-Style Inline Controls for Bidding (8, 10, 11, 12, 13) and Trump Selection */}
+          {/* Inline Controls for Bidding (8, 10, 11, 12, 13) and Trump Selection */}
           {((phase === 'BIDDING' && currentTurn === 'south') ||
             phase === 'TRUMP_SELECTION') && (
-            <div className="absolute bottom-36 sm:bottom-44 left-1/2 -translate-x-1/2 z-30 w-full max-w-lg px-2">
+            <div className="absolute bottom-[114px] sm:bottom-[156px] md:bottom-44 left-1/2 -translate-x-1/2 z-30 w-full max-w-lg px-2">
               <InlineControls
                 phase={phase}
                 currentTurn={currentTurn}
                 dealer={dealer}
                 highestBid={highestBid}
                 highestBidder={highestBidder}
-                consecutivePasses={consecutivePasses}
                 biddingHistoryLength={biddingHistory.length}
+                fourColor={settings.fourColorDeck}
                 onPlaceBid={(bid) => handleBidAction('south', bid)}
                 onPass={() => handleBidAction('south', 'pass')}
                 onSelectTrump={(suit) => applyTrumpChoice(suit, contract!)}
@@ -848,8 +953,8 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* South Seat Info Badge (Bottom-Left Corner so cards have maximum room) */}
-          <div className="absolute bottom-3 left-3 sm:bottom-5 sm:left-6 z-30">
+          {/* South Seat Info Badge (Desktop corner when plenty of horizontal space; centered cleanly above hand on phones/tablets) */}
+          <div className="hidden lg:block absolute bottom-5 left-6 z-30">
             <PlayerSeat
               player={players.south}
               isCurrentTurn={currentTurn === 'south'}
@@ -859,20 +964,22 @@ export const App: React.FC = () => {
             />
           </div>
 
-          {/* South Human Player Hand (Bottom Fan - Dynamic Spacing & Suit Separation) */}
-          <div className="absolute bottom-2 sm:bottom-3 left-1/2 -translate-x-1/2 z-20 w-full max-w-5xl px-2 sm:px-4 flex justify-center">
+          {/* South Human Player Hand + Compact Seat Badge on < lg */}
+          <div className="absolute bottom-1 sm:bottom-3 left-1/2 -translate-x-1/2 z-20 w-full max-w-5xl px-1 sm:px-4 flex flex-col items-center">
+            <div className="lg:hidden mb-1">
+              <PlayerSeat
+                player={players.south}
+                isCurrentTurn={currentTurn === 'south'}
+                isDealer={dealer === 'south'}
+                position="south"
+                chatBubble={chatBubbles.south}
+              />
+            </div>
+
             <div
-              className={`flex items-center overflow-visible py-3 transition-all duration-300 ${
-                humanHand.length <= 3
-                  ? 'gap-3 sm:gap-4 md:gap-5'
-                  : humanHand.length <= 6
-                  ? 'gap-1.5 sm:gap-2.5 md:gap-3'
-                  : humanHand.length <= 9
-                  ? '-space-x-3 sm:-space-x-4 md:-space-x-5 hover:-space-x-1'
-                  : humanHand.length <= 11
-                  ? '-space-x-5 sm:-space-x-6 md:-space-x-7 hover:-space-x-2'
-                  : '-space-x-6 sm:-space-x-7 md:-space-x-8 hover:-space-x-2'
-              }`}
+              className={`flex items-center justify-center overflow-visible py-1.5 sm:py-2.5 transition-all duration-300 ${getHandSpacingClass(
+                humanHand.length
+              )}`}
             >
               {humanHand.map((card, idx) => {
                 const isPlayable =
@@ -887,7 +994,7 @@ export const App: React.FC = () => {
                   <div
                     key={card.id}
                     className={`transition-all duration-200 ${
-                      isNewSuit && humanHand.length > 6 ? 'ml-2 sm:ml-3 md:ml-4' : ''
+                      isNewSuit && humanHand.length > 6 ? 'ml-1 sm:ml-2.5 md:ml-3.5' : ''
                     }`}
                   >
                     <CardView
@@ -908,23 +1015,24 @@ export const App: React.FC = () => {
       </main>
 
       {/* Footer Status Bar */}
-      <footer className="px-4 py-2 bg-black/60 backdrop-blur-md rounded-2xl border border-slate-800 text-xs flex items-center justify-between z-20">
-        <div className="flex items-center gap-2 text-slate-300">
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-          <span>
+      <footer className="px-3 sm:px-4 py-1.5 sm:py-2 bg-black/60 backdrop-blur-md rounded-2xl border border-slate-800 text-[11px] sm:text-xs flex items-center justify-between z-20 shrink-0">
+        <div className="flex items-center gap-2 text-slate-300 min-w-0">
+          <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+          <span className="truncate">
+            {phase === 'DEALING' && 'All 4 passed! Redealing cards...'}
             {phase === 'BIDDING' &&
               (currentTurn === 'south'
                 ? 'Your turn! Select 8, 10, 11, 12, 13 or Pass.'
-                : `${players[currentTurn].name} is bidding...`)}
+                : `${players[currentTurn].name} is thinking...`)}
             {phase === 'TRUMP_SELECTION' && 'Select the Trump Suit for this round.'}
             {phase === 'PLAYING' &&
               (currentTurn === 'south'
-                ? 'Your turn! Play a card to the trick.'
+                ? 'Your turn! Tap a highlighted card to play.'
                 : currentTurn === 'north' && isSouthDummyController
-                ? "Your turn! Play from Partner Arjun's Dummy hand."
+                ? "Your turn! Tap a card in Partner Arjun's Dummy hand."
                 : `${players[currentTurn].name}'s turn to play.`)}
-            {phase === 'TRICK_RESOLVING' && 'Resolving trick for US vs THEM...'}
-            {phase === 'ROUND_OVER' && 'Round complete! Review scores below.'}
+            {phase === 'TRICK_RESOLVING' && 'Resolving trick...'}
+            {phase === 'ROUND_OVER' && 'Round complete! Review scores.'}
             {phase === 'MATCH_OVER' && 'Match finished!'}
           </span>
         </div>
@@ -932,7 +1040,7 @@ export const App: React.FC = () => {
         {canAttemptTRAM && (
           <button
             onClick={handleCheckTRAM}
-            className="bg-gold-500 hover:bg-gold-400 text-slate-950 font-black text-xs px-3 py-1 rounded-lg flex items-center gap-1 shadow-card-glow transition-all"
+            className="bg-gold-500 hover:bg-gold-400 text-slate-950 font-black text-[11px] sm:text-xs px-2.5 sm:px-3 py-1 rounded-lg flex items-center gap-1 shadow-card-glow transition-all shrink-0 ml-2"
           >
             <Zap className="w-3.5 h-3.5 fill-slate-950" />
             TRAM
@@ -975,8 +1083,8 @@ export const App: React.FC = () => {
 
       {/* 8. Round Over Overlay */}
       {phase === 'ROUND_OVER' && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-gold-500 rounded-2xl max-w-md w-full p-6 shadow-2xl text-center">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-fade-in">
+          <div className="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-gold-500 rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl text-center">
             <div className="flex items-center justify-center gap-2 mb-2">
               <Award className="w-6 h-6 text-gold-400" />
               <h2 className="text-xl font-bold font-serif text-gold-300">
@@ -984,11 +1092,13 @@ export const App: React.FC = () => {
               </h2>
             </div>
 
-            <div className="bg-black/50 border border-slate-800 rounded-xl p-4 my-4 space-y-2 text-xs">
-              <div className="flex justify-between border-b border-slate-800 pb-2">
+            <div className="bg-black/50 border border-slate-800 rounded-xl p-3.5 sm:p-4 my-4 space-y-2 text-xs">
+              <div className="flex justify-between border-b border-slate-800 pb-2 gap-2">
                 <span className="text-slate-400">Dealer (Score x):</span>
-                <span className="font-bold text-amber-300">
-                  {players[dealer].name} ({getTeam(dealer) === 'us' ? 'Team US' : 'Team THEM'}, Dealt at {getTeam(dealer) === 'us' ? teamScores.us : teamScores.them})
+                <span className="font-bold text-amber-300 text-right">
+                  {players[latestRoundScore?.dealer ?? dealer].name} (
+                  {getTeam(latestRoundScore?.dealer ?? dealer) === 'us' ? 'Team US' : 'Team THEM'},
+                  Dealt at {latestRoundScore?.dealerScoreBefore ?? dealerTeamScore})
                 </span>
               </div>
               <div className="flex justify-between border-b border-slate-800 pb-2">
@@ -1009,12 +1119,18 @@ export const App: React.FC = () => {
               <div className="flex justify-between border-b border-slate-800 pb-2">
                 <span className="text-slate-400">Tricks Won:</span>
                 <span>
-                  <strong className="text-emerald-400">{totalUsTricks}</strong> (US) vs{' '}
-                  <strong className="text-rose-400">{totalThemTricks}</strong> (THEM)
+                  <strong className="text-emerald-400">
+                    {latestRoundScore?.tricksUs ?? totalUsTricks}
+                  </strong>{' '}
+                  (US) vs{' '}
+                  <strong className="text-rose-400">
+                    {latestRoundScore?.tricksThem ?? totalThemTricks}
+                  </strong>{' '}
+                  (THEM)
                 </span>
               </div>
               <div className="flex justify-between border-b border-slate-800 pb-2">
-                <span className="text-slate-400">Match Score (Knockout at 52):</span>
+                <span className="text-slate-400">Match Score (Limit 52):</span>
                 <span>
                   <strong className={teamScores.us >= 40 ? 'text-amber-400 font-bold' : 'text-emerald-400 font-bold'}>
                     {teamScores.us}/52
@@ -1029,7 +1145,11 @@ export const App: React.FC = () => {
               <div className="flex justify-between border-b border-slate-800 pb-2">
                 <span className="text-slate-400">Next Deal:</span>
                 <span className="text-gold-300 font-semibold">
-                  {players[pendingNextDealer].name} ({getTeam(pendingNextDealer) === 'us' ? 'Team US' : 'Team THEM'})
+                  {players[pendingNextDealer].name} (
+                  {getTeam(pendingNextDealer) === 'us' ? 'Team US' : 'Team THEM'} • at{' '}
+                  {latestRoundScore?.nextDealerScore ??
+                    (getTeam(pendingNextDealer) === 'us' ? teamScores.us : teamScores.them)}
+                  )
                 </span>
               </div>
               <div className="text-left text-gold-300 pt-1 leading-relaxed">
@@ -1058,13 +1178,13 @@ export const App: React.FC = () => {
 
       {/* 9. Match Over Championship Overlay */}
       {phase === 'MATCH_OVER' && (
-        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-lg flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-gold-400 rounded-3xl max-w-lg w-full p-8 shadow-2xl text-center">
+        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-lg flex items-center justify-center p-3 sm:p-4 animate-fade-in">
+          <div className="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-gold-400 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl text-center">
             <div className="w-16 h-16 rounded-full bg-gold-500/20 border-2 border-gold-400 flex items-center justify-center mx-auto mb-3 shadow-card-glow">
               <Trophy className="w-8 h-8 text-gold-400" />
             </div>
 
-            <h2 className="text-2xl font-black font-serif text-gold-300 mb-1">
+            <h2 className="text-xl sm:text-2xl font-black font-serif text-gold-300 mb-1">
               {matchWinner === 'us'
                 ? 'VICTORY! SURRI CHAMPIONS!'
                 : matchWinner === 'them'
@@ -1072,8 +1192,10 @@ export const App: React.FC = () => {
                 : 'MATCH DRAW!'}
             </h2>
 
-            <p className="text-xs text-slate-300 mb-6">
-              {matchWinner === 'us'
+            <p className="text-xs text-slate-300 mb-6 leading-relaxed">
+              {endedBySlam
+                ? roundSummaryNote
+                : matchWinner === 'us'
                 ? `Outstanding play! Opponents crossed the 52-point limit (${teamScores.them} > ${KNOCKOUT_THRESHOLD} pts). Your partnership wins Surri!`
                 : matchWinner === 'them'
                 ? `Match ended! Your partnership crossed the 52-point limit (${teamScores.us} > ${KNOCKOUT_THRESHOLD} pts). Opponents win Surri.`
@@ -1083,12 +1205,12 @@ export const App: React.FC = () => {
             <div className="grid grid-cols-2 gap-3 mb-6 text-xs">
               <div
                 className={`p-3 border rounded-xl ${
-                  teamScores.us > KNOCKOUT_THRESHOLD
+                  teamScores.us > KNOCKOUT_THRESHOLD || (endedBySlam && matchWinner === 'them')
                     ? 'bg-rose-950/60 border-rose-500/50'
                     : 'bg-felt-900/60 border-felt-600'
                 }`}
               >
-                <div className="text-emerald-400 font-bold mb-1">Team You & Arjun</div>
+                <div className="text-emerald-400 font-bold mb-1">Team You &amp; Arjun</div>
                 <div className="text-lg font-black text-white font-mono">
                   {teamScores.us} / {KNOCKOUT_THRESHOLD} pts
                 </div>
@@ -1097,17 +1219,23 @@ export const App: React.FC = () => {
                     teamScores.us > KNOCKOUT_THRESHOLD ? 'text-rose-400' : 'text-emerald-400'
                   }`}
                 >
-                  {teamScores.us > KNOCKOUT_THRESHOLD ? 'Knocked Out (> 52)' : 'Survived'}
+                  {teamScores.us > KNOCKOUT_THRESHOLD
+                    ? 'Knocked Out (> 52)'
+                    : endedBySlam
+                    ? matchWinner === 'us'
+                      ? 'Slam Winner!'
+                      : 'Slam Defeat'
+                    : 'Survived'}
                 </div>
               </div>
               <div
                 className={`p-3 border rounded-xl ${
-                  teamScores.them > KNOCKOUT_THRESHOLD
+                  teamScores.them > KNOCKOUT_THRESHOLD || (endedBySlam && matchWinner === 'us')
                     ? 'bg-rose-950/60 border-rose-500/50'
                     : 'bg-felt-900/60 border-felt-600'
                 }`}
               >
-                <div className="text-rose-400 font-bold mb-1">Team Vikram & Kabir</div>
+                <div className="text-rose-400 font-bold mb-1">Team Vikram &amp; Kabir</div>
                 <div className="text-lg font-black text-white font-mono">
                   {teamScores.them} / {KNOCKOUT_THRESHOLD} pts
                 </div>
@@ -1116,7 +1244,13 @@ export const App: React.FC = () => {
                     teamScores.them > KNOCKOUT_THRESHOLD ? 'text-rose-400' : 'text-emerald-400'
                   }`}
                 >
-                  {teamScores.them > KNOCKOUT_THRESHOLD ? 'Knocked Out (> 52)' : 'Survived'}
+                  {teamScores.them > KNOCKOUT_THRESHOLD
+                    ? 'Knocked Out (> 52)'
+                    : endedBySlam
+                    ? matchWinner === 'them'
+                      ? 'Slam Winner!'
+                      : 'Slam Defeat'
+                    : 'Survived'}
                 </div>
               </div>
             </div>

@@ -14,7 +14,7 @@ import {
 } from '../game/rules.js';
 import { calculateRoundScore, KNOCKOUT_THRESHOLD } from '../game/scoring.js';
 import { createDeck, dealDeck, sortHand } from '../game/deck.js';
-import { chooseTrump, estimateTricks } from '../game/ai.js';
+import { chooseBid, chooseCardToPlay, chooseTrump, estimateTricks } from '../game/ai.js';
 
 console.log('--- Running Surri Game Engine Tests ---');
 
@@ -114,7 +114,25 @@ console.log('--- Running Surri Game Engine Tests ---');
   };
   const tramResultInvalid = canClaimTRAM(claimantHandBeatable, allHandsInvalid, 'south', 'spades');
   assert.strictEqual(tramResultInvalid.valid, false, 'Opponent holding higher card must prevent TRAM');
-  console.log('✓ TRAM validation (valid master claims vs beatable claims) passed');
+
+  // Opponent holds 2 trumps [Q, 3] and claimant holds [A, 2] -> West ducks 3 and wins 2 with Q
+  const claimantMixedTrumps = [
+    { id: 'S-A', suit: 'spades', rank: 'A', value: 14 },
+    { id: 'S-2', suit: 'spades', rank: '2', value: 2 },
+  ];
+  const allHandsDuckable = {
+    south: claimantMixedTrumps,
+    west: [
+      { id: 'S-Q', suit: 'spades', rank: 'Q', value: 12 },
+      { id: 'S-3', suit: 'spades', rank: '3', value: 3 },
+    ],
+    north: [{ id: 'H-2', suit: 'hearts', rank: '2', value: 2 }, { id: 'D-2', suit: 'diamonds', rank: '2', value: 2 }],
+    east: [{ id: 'C-4', suit: 'clubs', rank: '4', value: 4 }, { id: 'H-5', suit: 'hearts', rank: '5', value: 5 }],
+  };
+  const tramResultDuckable = canClaimTRAM(claimantMixedTrumps, allHandsDuckable, 'south', 'spades');
+  assert.strictEqual(tramResultDuckable.valid, false, 'Opponent able to duck and win lower trump must prevent TRAM');
+
+  console.log('✓ TRAM validation (master claims, high opponent cards, and trump ducking) passed');
 }
 
 // 5. Test Authentic Surri Dealing-Handoff & 52-Point Knockout Engine
@@ -257,10 +275,12 @@ console.log('--- Running Surri Game Engine Tests ---');
   const score13Win = calculateRoundScore(5, 'south', contract13, 13, 0, 10, 20);
   assert.strictEqual(score13Win.result.isMatchOver, true);
   assert.strictEqual(score13Win.result.matchWinner, 'us', 'Bid 13 with 13 tricks must trigger instant victory');
+  assert(score13Win.result.notes.includes('Bid 13 Slam succeeded'), 'Bid 13 win must preserve Slam note');
 
   const score13Fail = calculateRoundScore(5, 'south', contract13, 12, 1, 10, 20);
   assert.strictEqual(score13Fail.result.isMatchOver, true);
   assert.strictEqual(score13Fail.result.matchWinner, 'them', 'Bid 13 with <13 tricks must trigger instant defeat');
+  assert(score13Fail.result.notes.includes('Bid 13 Slam failed'), 'Bid 13 fail must preserve Slam note');
 
   console.log('✓ Authentic Surri dealing handoff (clockwise at n-x, 2n, x+n, x-2n) and 52-pt knockout passed');
 }
@@ -326,6 +346,55 @@ console.log('--- Running Surri Game Engine Tests ---');
   );
 
   console.log('✓ Surri bidding ladder & exclusive opening-bid-8 rule passed');
+}
+
+// 7. Test AI Bidding & Trick Play
+{
+  const strongHand = [
+    { id: 'S-A', suit: 'spades', rank: 'A', value: 14 },
+    { id: 'S-K', suit: 'spades', rank: 'K', value: 13 },
+    { id: 'S-Q', suit: 'spades', rank: 'Q', value: 12 },
+    { id: 'S-J', suit: 'spades', rank: 'J', value: 11 },
+    { id: 'S-9', suit: 'spades', rank: '9', value: 9 },
+    { id: 'H-A', suit: 'hearts', rank: 'A', value: 14 },
+    { id: 'H-K', suit: 'hearts', rank: 'K', value: 13 },
+    { id: 'H-4', suit: 'hearts', rank: '4', value: 4 },
+    { id: 'D-A', suit: 'diamonds', rank: 'A', value: 14 },
+    { id: 'D-2', suit: 'diamonds', rank: '2', value: 2 },
+    { id: 'C-5', suit: 'clubs', rank: '5', value: 5 },
+    { id: 'C-4', suit: 'clubs', rank: '4', value: 4 },
+    { id: 'C-2', suit: 'clubs', rank: '2', value: 2 },
+  ];
+
+  // If partner already holds 10, AI should normally pass unless extreme slam
+  const bidOverPartner10 = chooseBid(strongHand, null, 10, [11, 12, 13], { isPartnerHighest: true });
+  assert.strictEqual(bidOverPartner10, 'pass', 'AI should not needlessly outbid partner holding 10');
+
+  // If partner opened 8, strong AI hand can step up to 10 to unlock Dummy
+  const bidOverPartner8 = chooseBid(strongHand, null, 8, [10, 11, 12, 13], { isPartnerHighest: true });
+  assert.strictEqual(bidOverPartner8, 10, 'Strong AI should raise partner opening 8 to 10');
+
+  // Third-hand high: West leads H-3, North plays H-7 (weak), East plays H-5, NO: 3rd seat is North!
+  // South leads H-3, West plays H-5, North (partner of South, 3rd seat) has H-K and H-2
+  const trickThirdHand = {
+    leadSuit: 'hearts',
+    cards: [
+      { playerId: 'south', card: { id: 'H-7', suit: 'hearts', rank: '7', value: 7 } },
+      { playerId: 'west', card: { id: 'H-4', suit: 'hearts', rank: '4', value: 4 } },
+    ],
+    winner: null,
+  };
+  const northPlay = chooseCardToPlay(
+    [
+      { id: 'H-K', suit: 'hearts', rank: 'K', value: 13 },
+      { id: 'H-2', suit: 'hearts', rank: '2', value: 2 },
+    ],
+    trickThirdHand,
+    'spades',
+    'north'
+  );
+  assert.strictEqual(northPlay.id, 'H-K', '3rd seat should play high honor over weak partner lead before 4th seat');
+  console.log('✓ AI partnership bidding & third-hand-high trick play passed');
 }
 
 console.log('--- ALL GAME TESTS PASSED SUCCESSFULLY! ---');
