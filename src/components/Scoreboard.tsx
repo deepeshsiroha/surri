@@ -30,8 +30,14 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({
   const currentDealAt = dealerTeam === 'us' ? teamScores.us : teamScores.them;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-fade-in">
-      <div className="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-gold-500 rounded-2xl max-w-3xl w-full p-4 sm:p-6 shadow-2xl max-h-[90vh] flex flex-col">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-fade-in"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-gold-500 rounded-2xl max-w-3xl w-full p-4 sm:p-6 shadow-2xl max-h-[90vh] flex flex-col"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-4 gap-2">
           <div className="flex items-center gap-2 flex-wrap">

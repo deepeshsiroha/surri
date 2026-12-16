@@ -1064,42 +1064,10 @@ export const App: React.FC = () => {
         )}
       </footer>
 
-      {/* --- MODALS & OVERLAYS --- */}
-      {/* 1. Scoreboard Modal */}
-      <Scoreboard
-        isOpen={isScoreboardOpen}
-        onClose={() => setIsScoreboardOpen(false)}
-        dealer={dealer}
-        players={players}
-        roundScores={roundScores}
-        teamScores={teamScores}
-        currentRound={roundNumber}
-      />
-
-      {/* 5. TRAM Modal */}
-      <TRAMModal
-        isOpen={isTRAMModalOpen}
-        onClose={() => setIsTRAMModalOpen(false)}
-        onConfirmClaim={handleExecuteTRAM}
-        isValid={tramValidation.valid}
-        reason={tramValidation.reason}
-      />
-
-      {/* 6. Rules Modal */}
-      <RulesModal isOpen={isRulesOpen} onClose={() => setIsRulesOpen(false)} />
-
-      {/* 7. Settings Modal */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        settings={settings}
-        onUpdateSettings={(newSt) => setSettings((s) => ({ ...s, ...newSt }))}
-        onResetMatch={resetMatch}
-      />
-
-      {/* 8. Round Over Overlay */}
+      {/* --- PHASE OVERLAYS (z-40) --- */}
+      {/* Round Over Overlay */}
       {phase === 'ROUND_OVER' && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-fade-in">
+        <div className="fixed inset-0 z-40 overflow-y-auto bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-fade-in">
           <div className="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-gold-500 rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl text-center">
             <div className="flex items-center justify-center gap-2 mb-2">
               <Award className="w-6 h-6 text-gold-400" />
@@ -1192,9 +1160,9 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* 9. Match Over Championship Overlay */}
+      {/* Match Over Championship Overlay */}
       {phase === 'MATCH_OVER' && (
-        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-lg flex items-center justify-center p-3 sm:p-4 animate-fade-in">
+        <div className="fixed inset-0 z-40 overflow-y-auto bg-black/90 backdrop-blur-lg flex items-center justify-center p-3 sm:p-4 animate-fade-in">
           <div className="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-gold-400 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl text-center">
             <div className="w-16 h-16 rounded-full bg-gold-500/20 border-2 border-gold-400 flex items-center justify-center mx-auto mb-3 shadow-card-glow">
               <Trophy className="w-8 h-8 text-gold-400" />
@@ -1289,6 +1257,39 @@ export const App: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* --- TOP-LEVEL UTILITY MODALS (z-50, always above Round/Match overlays) --- */}
+      {/* 1. Scoreboard Modal */}
+      <Scoreboard
+        isOpen={isScoreboardOpen}
+        onClose={() => setIsScoreboardOpen(false)}
+        dealer={dealer}
+        players={players}
+        roundScores={roundScores}
+        teamScores={teamScores}
+        currentRound={roundNumber}
+      />
+
+      {/* 2. TRAM Modal */}
+      <TRAMModal
+        isOpen={isTRAMModalOpen}
+        onClose={() => setIsTRAMModalOpen(false)}
+        onConfirmClaim={handleExecuteTRAM}
+        isValid={tramValidation.valid}
+        reason={tramValidation.reason}
+      />
+
+      {/* 3. Rules Modal */}
+      <RulesModal isOpen={isRulesOpen} onClose={() => setIsRulesOpen(false)} />
+
+      {/* 4. Settings Modal */}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        settings={settings}
+        onUpdateSettings={(newSt) => setSettings((s) => ({ ...s, ...newSt }))}
+        onResetMatch={resetMatch}
+      />
     </div>
   );
 };
