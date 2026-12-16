@@ -813,7 +813,7 @@ export const App: React.FC = () => {
           <div
             className={`absolute z-30 transition-all duration-300 ${
               isDummyRevealed
-                ? 'hidden sm:block sm:top-4 sm:left-6'
+                ? 'hidden'
                 : 'top-1.5 sm:top-4 left-1/2 -translate-x-1/2'
             }`}
           >
@@ -833,11 +833,22 @@ export const App: React.FC = () => {
           {isDummyRevealed && (
             <div className="absolute top-1.5 sm:top-3 left-1/2 -translate-x-1/2 z-20 w-full max-w-5xl px-1 sm:px-4 flex flex-col items-center">
               {/* Dummy Hand Status Header Badge */}
-              <div className="flex items-center gap-1 sm:gap-1.5 mb-0.5 sm:mb-1 px-2.5 sm:px-3 py-0.5 rounded-full bg-black/80 border border-gold-400/50 text-gold-300 text-[10px] sm:text-xs font-semibold shadow backdrop-blur-sm max-w-[96%]">
+              <div
+                className={`flex items-center gap-1.5 sm:gap-2 mb-0.5 sm:mb-1 px-2.5 sm:px-3.5 py-0.5 rounded-full bg-black/80 border text-[10px] sm:text-xs font-semibold shadow backdrop-blur-sm max-w-[96%] ${
+                  currentTurn === 'north'
+                    ? 'border-gold-400 text-gold-200 ring-1 ring-gold-400/50'
+                    : 'border-gold-400/50 text-gold-300'
+                }`}
+              >
                 <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-gold-400 shrink-0" />
                 <span className="truncate">
                   Partner Arjun (Dummy){dealer === 'north' ? ' [D]' : ''}
                 </span>
+                {players.north.currentBid && (
+                  <span className="hidden sm:inline text-[10px] text-slate-300 bg-white/10 px-1.5 py-0.5 rounded shrink-0">
+                    Bid: {players.north.currentBid === 'pass' ? 'Pass' : players.north.currentBid}
+                  </span>
+                )}
                 {isSouthDummyController && (
                   <span
                     className={`text-[9px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded border transition-all shrink-0 ${
@@ -847,6 +858,11 @@ export const App: React.FC = () => {
                     }`}
                   >
                     {currentTurn === 'north' ? 'Your Turn' : 'Your Dummy'}
+                  </span>
+                )}
+                {chatBubbles.north && (
+                  <span className="hidden md:inline text-[10px] text-amber-200 bg-amber-950/70 border border-amber-500/30 px-2 py-0.5 rounded-full truncate max-w-[160px]">
+                    “{chatBubbles.north}”
                   </span>
                 )}
               </div>

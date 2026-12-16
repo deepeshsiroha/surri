@@ -97,17 +97,20 @@ export const CardView: React.FC<CardViewProps> = ({
       aria-label={`${rank} of ${suit}`}
       className={`
         ${sizeClasses}
-        bg-gradient-to-b from-white via-white to-slate-50 border border-slate-300/90 shadow-md shadow-black/25
-        relative overflow-hidden select-none transition-all duration-200
-        ${isPlayable ? 'cursor-pointer active:scale-95 hover:-translate-y-3 sm:hover:-translate-y-4 hover:scale-105 hover:shadow-2xl ring-2 ring-amber-400 ring-offset-1 ring-offset-felt-900 z-10' : ''}
-        ${isDimmed ? 'opacity-50 brightness-90 saturate-75 cursor-not-allowed' : ''}
+        ${isDimmed
+          ? 'bg-gradient-to-b from-slate-300 via-slate-300 to-slate-400 border border-slate-500/80 brightness-75 saturate-50 cursor-not-allowed'
+          : 'bg-gradient-to-b from-white via-white to-slate-50 border border-slate-300/90'
+        }
+        ${isTrump && !isDimmed ? 'ring-1 ring-amber-400/80' : ''}
+        isolate shadow-md shadow-black/25 relative overflow-hidden select-none transition-all duration-200
+        ${isPlayable ? 'cursor-pointer active:scale-95 hover:-translate-y-3 sm:hover:-translate-y-4 hover:scale-105 hover:shadow-2xl hover:z-20 ring-2 ring-amber-400 ring-offset-1 ring-offset-felt-900' : ''}
         ${isSelected ? '-translate-y-4 sm:-translate-y-5 ring-4 ring-gold-500 shadow-card-glow z-20' : ''}
         ${className}
       `}
     >
-      {/* Top Left Corner: Pinned tightly to top-left so horizontal overlap NEVER covers it */}
+      {/* Top Left Corner: Pinned tightly to exposed left strip so Rank, Suit, and Trump ★ are NEVER covered */}
       <div
-        className={`absolute top-0.5 left-1 sm:top-1.5 sm:left-2 flex flex-col items-center leading-none select-none pointer-events-none z-10 ${suitColor}`}
+        className={`absolute top-0.5 left-0.5 sm:top-1.5 sm:left-1.5 flex flex-col items-center leading-none select-none pointer-events-none z-10 ${suitColor}`}
       >
         <span className={`font-black font-sans tracking-tighter leading-none ${cornerRankClass}`}>
           {rank}
@@ -115,17 +118,15 @@ export const CardView: React.FC<CardViewProps> = ({
         <span className={`leading-none -mt-0.5 ${cornerSuitClass}`}>
           {suitSymbol}
         </span>
+        {isTrump && (
+          <span
+            title="Trump Card"
+            className="mt-0.5 w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center text-[8px] sm:text-[9px] font-black shadow border border-amber-600/50 leading-none"
+          >
+            ★
+          </span>
+        )}
       </div>
-
-      {/* Trump Badge (Golden Star) if this card is of the Trump Suit */}
-      {isTrump && (
-        <div
-          title="Trump Card"
-          className="absolute top-0.5 right-0.5 sm:top-1.5 sm:right-1.5 w-3 h-3 sm:w-4 sm:h-4 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center text-[8px] sm:text-[9px] font-black shadow pointer-events-none select-none z-10"
-        >
-          ★
-        </div>
-      )}
 
       {/* Center Suit Graphic / Royal Crest */}
       <div
@@ -151,7 +152,7 @@ export const CardView: React.FC<CardViewProps> = ({
 
       {/* Bottom Right Corner (Inverted): Pinned to bottom-right corner */}
       <div
-        className={`absolute bottom-0.5 right-1 sm:bottom-1.5 sm:right-2 flex flex-col items-center leading-none select-none pointer-events-none z-10 rotate-180 ${suitColor}`}
+        className={`absolute bottom-0.5 right-1 sm:bottom-1.5 sm:right-2 flex flex-col items-center leading-none select-none pointer-events-none rotate-180 ${suitColor}`}
       >
         <span className={`font-black font-sans tracking-tighter leading-none ${cornerRankClass}`}>
           {rank}
