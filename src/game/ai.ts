@@ -318,13 +318,74 @@ export function chooseCardToPlay(
 }
 
 /**
+ * Evaluates after trump selection whether the winning bidder (< 13) should upgrade
+ * their contract to Surri (all 13 tricks).
+ */
+export function shouldAIConvertToSurri(
+  hand: Card[],
+  partnerHand: Card[] | null,
+  trumpSuit: Suit,
+  currentBid: number,
+  partnerSignal: SignalType | null
+): boolean {
+  if (currentBid >= 13) return false;
+
+  if (partnerHand) {
+    const combined = [...hand, ...partnerHand];
+    const combinedTrumps = combined.filter((c) => c.suit === trumpSuit);
+    const hasTrumpAce = combinedTrumps.some((c) => c.rank === 'A');
+    const hasTrumpKing = combinedTrumps.some((c) => c.rank === 'K');
+
+    if (!hasTrumpAce || (!hasTrumpKing && combinedTrumps.length < 8)) {
+      return false;
+    }
+
+    let sideLosers = 0;
+    for (const suit of SUITS) {
+      if (suit === trumpSuit) continue;
+      const s1 = hand.filter((c) => c.suit === suit);
+      const s2 = partnerHand.filter((c) => c.suit === suit);
+      const allSuit = [...s1, ...s2];
+      const maxLen = Math.max(s1.length, s2.length);
+      if (maxLen === 0) continue;
+
+      const minLen = Math.min(s1.length, s2.length);
+      const hasA = allSuit.some((c) => c.rank === 'A');
+      const hasK = allSuit.some((c) => c.rank === 'K');
+      const hasQ = allSuit.some((c) => c.rank === 'Q');
+
+      if (!hasA) {
+        if (minLen > 0 || combinedTrumps.length < 6) sideLosers += 1;
+      } else if (!hasK && maxLen >= 2 && minLen >= 1) {
+        sideLosers += 1;
+      } else if (!hasQ && maxLen >= 3 && minLen >= 2) {
+        sideLosers += 1;
+      }
+    }
+
+    return sideLosers === 0 && combinedTrumps.length >= 6;
+  }
+
+  // Bid 8 (Dummy still hidden): only convert with an extraordinary single-hand fortress
+  const myTrumps = hand.filter((c) => c.suit === trumpSuit);
+  const hasMyTrumpAce = myTrumps.some((c) => c.rank === 'A');
+  const hasMyTrumpKing = myTrumps.some((c) => c.rank === 'K');
+  return (
+    myTrumps.length >= 5 &&
+    hasMyTrumpAce &&
+    hasMyTrumpKing &&
+    estimateTricks(hand, trumpSuit, partnerSignal) >= 13
+  );
+}
+
+/**
  * Generate friendly chat lines for bots during bidding/plays.
  */
 export function getBotChat(event: 'bid_pass' | 'bid_made' | 'bid_13' | 'tram' | 'signal_major' | 'signal_minor' | 'signal_pass'): string {
   const dialogues: Record<string, string[]> = {
     bid_pass: ['Passing this one.', 'Cards are looking dry, pass!', 'Pass.'],
     bid_made: ['I will take this!', 'Deal me in!', 'Strong cards here!'],
-    bid_13: ['Surri slam call! 13 tricks or bust!', 'Calling the full 13! All in!'],
+    bid_13: ['Surri! Going for all 13 tricks!', 'Calling Surri (13)! All in!'],
     tram: ['The Rest Are Mine! TRAM!', 'No need to play out, all winners here!'],
     signal_major: ['Major strength ready, partner!', 'Heavy in Spades/Hearts!'],
     signal_minor: ['Got minor backup for you!', 'Clubs/Diamonds ready.'],

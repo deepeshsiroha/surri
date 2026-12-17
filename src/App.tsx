@@ -23,7 +23,13 @@ import {
   getTeam,
   getValidPlays,
 } from './game/rules';
-import { chooseBid, chooseCardToPlay, chooseTrump, getBotChat } from './game/ai';
+import {
+  chooseBid,
+  chooseCardToPlay,
+  chooseTrump,
+  getBotChat,
+  shouldAIConvertToSurri,
+} from './game/ai';
 import { calculateRoundScore, KNOCKOUT_THRESHOLD } from './game/scoring';
 import { sounds } from './game/sound';
 import { CardView } from './components/CardView';
@@ -361,6 +367,7 @@ export const App: React.FC = () => {
       bidder: winner,
       partner,
       bid: winningBid,
+      originalBid: winningBid,
       trump: null,
       team: bidderTeam,
       isDummyActive: isDummy,
@@ -381,13 +388,68 @@ export const App: React.FC = () => {
 
   const applyTrumpChoice = (suit: Suit, currentContract: Contract) => {
     sounds.playTrumpFanfare();
+    const updatedContract: Contract = { ...currentContract, trump: suit };
     setTrumpSuit(suit);
-    setContract({ ...currentContract, trump: suit });
+    setContract(updatedContract);
 
-    // Winning bidder leads the first trick!
-    setCurrentTurn(currentContract.bidder);
-    setPhase('PLAYING');
+    if (updatedContract.bid < 13) {
+      // After Trump is chosen, highest bidder (<13) may turn their bid into Surri (13) before play starts
+      setCurrentTurn(updatedContract.bidder);
+      setPhase('SURRI_DECISION');
+    } else {
+      // Winning bidder leads the first trick!
+      setCurrentTurn(updatedContract.bidder);
+      setPhase('PLAYING');
+    }
   };
+
+  const handleSurriDecision = (upgradeToSurri: boolean) => {
+    if (phase !== 'SURRI_DECISION' || !contract) return;
+
+    if (upgradeToSurri) {
+      sounds.playBid();
+      const surriContract: Contract = {
+        ...contract,
+        bid: 13,
+        isDummyActive: true,
+        isBid13: true,
+        originalBid: contract.originalBid ?? contract.bid,
+      };
+      setContract(surriContract);
+      setHighestBid(13);
+      setPlayers((prev) => ({
+        ...prev,
+        [contract.bidder]: { ...prev[contract.bidder], currentBid: 13 },
+      }));
+      showBubble(contract.bidder, getBotChat('bid_13'));
+      setCurrentTurn(contract.bidder);
+      setPhase('PLAYING');
+    } else {
+      setCurrentTurn(contract.bidder);
+      setPhase('PLAYING');
+    }
+  };
+
+  // If bot won <13 and chose trump, evaluate whether bot wants to convert to Surri (13)
+  useEffect(() => {
+    if (phase !== 'SURRI_DECISION' || !contract || !trumpSuit) return;
+    const bidderPlayer = players[contract.bidder];
+    if (bidderPlayer.isHuman) return;
+
+    const timer = setTimeout(() => {
+      const partnerHand = contract.isDummyActive ? players[contract.partner].hand : null;
+      const callSurri = shouldAIConvertToSurri(
+        bidderPlayer.hand,
+        partnerHand,
+        trumpSuit,
+        contract.bid,
+        players[contract.partner].signal
+      );
+      handleSurriDecision(callSurri);
+    }, getDelay('bot_play'));
+
+    return () => clearTimeout(timer);
+  }, [phase, contract, trumpSuit, players]);
 
   // --- TRICK PLAYING PHASE ---
   // Determine if it's currently human turn (either South, or North if South controls dummy)
@@ -600,9 +662,9 @@ export const App: React.FC = () => {
     startNewRound(pendingNextDealer);
   };
 
-  // Check valid cards for human player and partner dummy (keep Dummy visible during trick resolving too!)
+  // Check valid cards for human player and partner dummy (keep Dummy visible after Trump selection during Surri decision & trick resolving!)
   const isDummyRevealed =
-    (phase === 'PLAYING' || phase === 'TRICK_RESOLVING') &&
+    (phase === 'SURRI_DECISION' || phase === 'PLAYING' || phase === 'TRICK_RESOLVING') &&
     !!contract?.isDummyActive &&
     trumpSuit !== null;
   const humanHand = sortHand(players.south.hand);
@@ -647,13 +709,6 @@ export const App: React.FC = () => {
         : `No bids yet • ${players[currentTurn].name}'s call (10+)`
       : null;
 
-  const endedBySlam = Boolean(
-    latestRoundScore &&
-      contract?.isBid13 &&
-      teamScores.us <= KNOCKOUT_THRESHOLD &&
-      teamScores.them <= KNOCKOUT_THRESHOLD
-  );
-
   const getHandSpacingClass = (count: number) => {
     if (count <= 3) return 'gap-2.5 sm:gap-4 md:gap-5';
     if (count <= 6) return 'gap-1 sm:gap-2.5 md:gap-3';
@@ -691,7 +746,7 @@ export const App: React.FC = () => {
             <div className="flex items-center gap-2 bg-felt-900/80 px-3 py-1 rounded-xl border border-felt-600">
               <span className="text-slate-300">Contract:</span>
               <strong className="text-gold-300 font-bold">
-                {contract.bid} {contract.trump && SUIT_SYMBOLS[contract.trump]}
+                {contract.isBid13 ? 'SURRI 13' : contract.bid} {contract.trump && SUIT_SYMBOLS[contract.trump]}
               </strong>
               <span
                 className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
@@ -950,10 +1005,11 @@ export const App: React.FC = () => {
             />
           </div>
 
-          {/* Inline Controls for Bidding (8, 10, 11, 12, 13) and Trump Selection */}
+          {/* Inline Controls for Bidding (8, 10, 11, 12, 13), Trump Selection, and Surri Conversion */}
           {((phase === 'BIDDING' && currentTurn === 'south') ||
-            phase === 'TRUMP_SELECTION') && (
-            <div className="absolute bottom-[114px] sm:bottom-[156px] md:bottom-44 left-1/2 -translate-x-1/2 z-30 w-full max-w-lg px-2">
+            phase === 'TRUMP_SELECTION' ||
+            (phase === 'SURRI_DECISION' && currentTurn === 'south')) && (
+            <div className="absolute bottom-[136px] sm:bottom-[176px] md:bottom-[180px] left-1/2 -translate-x-1/2 z-30 w-full max-w-lg px-2">
               <InlineControls
                 phase={phase}
                 currentTurn={currentTurn}
@@ -961,10 +1017,13 @@ export const App: React.FC = () => {
                 highestBid={highestBid}
                 highestBidder={highestBidder}
                 biddingHistoryLength={biddingHistory.length}
+                contractBid={contract?.bid ?? highestBid}
+                trumpSuit={trumpSuit}
                 fourColor={settings.fourColorDeck}
                 onPlaceBid={(bid) => handleBidAction('south', bid)}
                 onPass={() => handleBidAction('south', 'pass')}
                 onSelectTrump={(suit) => applyTrumpChoice(suit, contract!)}
+                onSurriDecision={handleSurriDecision}
               />
             </div>
           )}
@@ -1041,6 +1100,10 @@ export const App: React.FC = () => {
                 ? 'Your turn! Select 8, 10, 11, 12, 13 or Pass.'
                 : `${players[currentTurn].name} is thinking...`)}
             {phase === 'TRUMP_SELECTION' && 'Select the Trump Suit for this round.'}
+            {phase === 'SURRI_DECISION' &&
+              (currentTurn === 'south'
+                ? `Option to turn your ${contract?.bid ?? highestBid} bid into Surri (13) or play ${contract?.bid ?? highestBid}.`
+                : `${players[currentTurn].name} is deciding whether to call Surri (13)...`)}
             {phase === 'PLAYING' &&
               (currentTurn === 'south'
                 ? 'Your turn! Tap a highlighted card to play.'
@@ -1088,7 +1151,8 @@ export const App: React.FC = () => {
               <div className="flex justify-between border-b border-slate-800 pb-2">
                 <span className="text-slate-400">Contract:</span>
                 <span className="font-bold text-white flex items-center gap-1.5">
-                  {contract?.bid} {contract?.trump && SUIT_SYMBOLS[contract.trump]} by{' '}
+                  {contract?.isBid13 ? 'Surri (13)' : contract?.bid}{' '}
+                  {contract?.trump && SUIT_SYMBOLS[contract.trump]} by{' '}
                   <span
                     className={`px-1.5 py-0.5 rounded text-xs font-bold ${
                       contract?.team === 'us'
@@ -1177,9 +1241,7 @@ export const App: React.FC = () => {
             </h2>
 
             <p className="text-xs text-slate-300 mb-6 leading-relaxed">
-              {endedBySlam
-                ? roundSummaryNote
-                : matchWinner === 'us'
+              {matchWinner === 'us'
                 ? `Outstanding play! Opponents crossed the 52-point limit (${teamScores.them} > ${KNOCKOUT_THRESHOLD} pts). Your partnership wins Surri!`
                 : matchWinner === 'them'
                 ? `Match ended! Your partnership crossed the 52-point limit (${teamScores.us} > ${KNOCKOUT_THRESHOLD} pts). Opponents win Surri.`
@@ -1189,7 +1251,7 @@ export const App: React.FC = () => {
             <div className="grid grid-cols-2 gap-3 mb-6 text-xs">
               <div
                 className={`p-3 border rounded-xl ${
-                  teamScores.us > KNOCKOUT_THRESHOLD || (endedBySlam && matchWinner === 'them')
+                  teamScores.us > KNOCKOUT_THRESHOLD
                     ? 'bg-rose-950/60 border-rose-500/50'
                     : 'bg-felt-900/60 border-felt-600'
                 }`}
@@ -1203,18 +1265,12 @@ export const App: React.FC = () => {
                     teamScores.us > KNOCKOUT_THRESHOLD ? 'text-rose-400' : 'text-emerald-400'
                   }`}
                 >
-                  {teamScores.us > KNOCKOUT_THRESHOLD
-                    ? 'Knocked Out (> 52)'
-                    : endedBySlam
-                    ? matchWinner === 'us'
-                      ? 'Slam Winner!'
-                      : 'Slam Defeat'
-                    : 'Survived'}
+                  {teamScores.us > KNOCKOUT_THRESHOLD ? 'Knocked Out (> 52)' : 'Survived'}
                 </div>
               </div>
               <div
                 className={`p-3 border rounded-xl ${
-                  teamScores.them > KNOCKOUT_THRESHOLD || (endedBySlam && matchWinner === 'us')
+                  teamScores.them > KNOCKOUT_THRESHOLD
                     ? 'bg-rose-950/60 border-rose-500/50'
                     : 'bg-felt-900/60 border-felt-600'
                 }`}
@@ -1228,13 +1284,7 @@ export const App: React.FC = () => {
                     teamScores.them > KNOCKOUT_THRESHOLD ? 'text-rose-400' : 'text-emerald-400'
                   }`}
                 >
-                  {teamScores.them > KNOCKOUT_THRESHOLD
-                    ? 'Knocked Out (> 52)'
-                    : endedBySlam
-                    ? matchWinner === 'them'
-                      ? 'Slam Winner!'
-                      : 'Slam Defeat'
-                    : 'Survived'}
+                  {teamScores.them > KNOCKOUT_THRESHOLD ? 'Knocked Out (> 52)' : 'Survived'}
                 </div>
               </div>
             </div>

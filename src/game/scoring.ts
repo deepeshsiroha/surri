@@ -1,5 +1,5 @@
 import { Contract, PlayerId, RoundScore, TeamId } from './types';
-import { getNextPlayer, getTeam } from './rules';
+import { getNextPlayer, getPartner, getPrevPlayer, getTeam } from './rules';
 
 export const KNOCKOUT_THRESHOLD = 52;
 
@@ -10,7 +10,13 @@ export interface ScoringResult {
   dealerRetained: boolean;
   nextDealer: PlayerId;
   nextDealerScore: number;
-  outcomeType: 'dealer_made' | 'dealer_failed' | 'opponent_made' | 'opponent_failed';
+  outcomeType:
+    | 'dealer_made'
+    | 'dealer_failed'
+    | 'opponent_made'
+    | 'opponent_failed'
+    | 'surri_made'
+    | 'surri_failed';
   pointsAddedUs: number;
   pointsAddedThem: number;
   newTotalScoreUs: number;
@@ -20,14 +26,20 @@ export interface ScoringResult {
   matchWinner: TeamId | null;
 }
 
+const formatPlayerName = (playerId: PlayerId): string =>
+  playerId.charAt(0).toUpperCase() + playerId.slice(1);
+
 /**
  * Calculates round outcome and score handoff under authentic Surri rules:
  * 1. Dealer starts at 0 in the initial match.
- * 2. If the dealer bids n and makes it: next player clockwise deals at n - x.
- * 3. If the dealer bids n and fails: same dealer deals again at 2n (current score + 2n).
- * 4. If the non-dealing team bids n and makes it: dealer deals at current score + n.
- * 5. If the non-dealing team bids n and loses: dealer deals at current score - 2n.
- * 6. Match victory occurs when the opposing team crosses 52 points (> 52).
+ * 2. If the dealer bids n (< 13) and makes it: next player clockwise deals at n - x.
+ * 3. If the dealer bids n (< 13) and fails: same dealer deals again at x + 2n.
+ * 4. If the non-dealing team bids n (< 13) and makes it: dealer deals at x + n.
+ * 5. If the non-dealing team bids n (< 13) and loses: dealer deals at x - 2n.
+ * 6. Surri (13): round inside the match.
+ *    - Make all 13: next person anticlockwise from Surri bidder deals next round at 0 (score reset to 0).
+ *    - Fail (< 13): Surri bidder's partner deals next round at 0 (score reset to 0).
+ * 7. Match victory occurs when the opposing team crosses 52 points (> 52).
  */
 export function calculateRoundScore(
   roundNumber: number,
@@ -44,6 +56,7 @@ export function calculateRoundScore(
   const dealerTeam = getTeam(dealer);
   const bidderTeam = contract.team;
   const isDealerTeamBid = bidderTeam === dealerTeam;
+  const isSurri = contract.isBid13 || contract.bid === 13;
 
   // x represents the current score of the dealer's team when dealing
   const x = dealerTeam === 'us' ? currentScoreUs : currentScoreThem;
@@ -54,30 +67,48 @@ export function calculateRoundScore(
   let dealerRetained = true;
   let nextDealer: PlayerId = dealer;
   let nextDealerScore = x;
-  let outcomeType: 'dealer_made' | 'dealer_failed' | 'opponent_made' | 'opponent_failed';
+  let outcomeType: ScoringResult['outcomeType'];
 
   let newTotalScoreUs = currentScoreUs;
   let newTotalScoreThem = currentScoreThem;
   let notes = '';
-  let instantWinner: TeamId | null = null;
-  let slamNote: string | null = null;
 
-  // Handle Bid 13 Slam instant win/loss
-  if (contract.isBid13) {
+  if (isSurri) {
+    const bidderLabel = formatPlayerName(contract.bidder);
+    const bidderTeamLabel = bidderTeam === 'us' ? 'Team US' : 'Team THEM';
+
     if (bidderTricks === 13) {
-      instantWinner = bidderTeam;
-      slamNote = `Bid 13 Slam succeeded (13/13 tricks)! Instant match victory for ${
-        bidderTeam === 'us' ? 'Team US' : 'Team THEM'
-      }!`;
-    } else {
-      instantWinner = bidderTeam === 'us' ? 'them' : 'us';
-      slamNote = `Bid 13 Slam failed (${bidderTricks}/13 tricks)! Instant match defeat for ${
-        bidderTeam === 'us' ? 'Team US' : 'Team THEM'
-      }!`;
-    }
-  }
+      outcomeType = 'surri_made';
+      nextDealer = getPrevPlayer(contract.bidder);
+      dealerRetained = nextDealer === dealer;
+      nextDealerScore = 0;
 
-  if (isDealerTeamBid) {
+      if (getTeam(nextDealer) === 'us') {
+        newTotalScoreUs = 0;
+      } else {
+        newTotalScoreThem = 0;
+      }
+
+      notes = `Surri (13/13) won by ${bidderLabel} (${bidderTeamLabel})! Next player anticlockwise (${formatPlayerName(
+        nextDealer
+      )}) deals next round at 0.`;
+    } else {
+      outcomeType = 'surri_failed';
+      nextDealer = getPartner(contract.bidder);
+      dealerRetained = nextDealer === dealer;
+      nextDealerScore = 0;
+
+      if (getTeam(nextDealer) === 'us') {
+        newTotalScoreUs = 0;
+      } else {
+        newTotalScoreThem = 0;
+      }
+
+      notes = `Surri failed (${bidderTricks}/13 tricks) by ${bidderLabel} (${bidderTeamLabel})! Partner (${formatPlayerName(
+        nextDealer
+      )}) deals next round at 0.`;
+    }
+  } else if (isDealerTeamBid) {
     if (bidMade) {
       // Rule 4: Dealer deals at x and makes n -> next player clockwise deals at n - x
       outcomeType = 'dealer_made';
@@ -151,18 +182,15 @@ export function calculateRoundScore(
     }
   }
 
-  if (slamNote) {
-    notes = slamNote;
-  }
-
   const pointsAddedUs = newTotalScoreUs - currentScoreUs;
   const pointsAddedThem = newTotalScoreThem - currentScoreThem;
 
   // Rule 5: The player wins when the opposite team crosses 52 (> 52)
-  let isMatchOver = instantWinner !== null;
-  let matchWinner: TeamId | null = instantWinner;
+  // Surri rounds reset the next dealer's team score to 0 and always continue the match.
+  let isMatchOver = false;
+  let matchWinner: TeamId | null = null;
 
-  if (!isMatchOver) {
+  if (!isSurri) {
     if (newTotalScoreThem > KNOCKOUT_THRESHOLD && newTotalScoreUs <= KNOCKOUT_THRESHOLD) {
       isMatchOver = true;
       matchWinner = 'us'; // Opponents crossed 52 -> Team US wins!

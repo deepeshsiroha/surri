@@ -146,10 +146,10 @@ export const RulesModal: React.FC<RulesModalProps> = ({ isOpen, onClose }) => {
                 <div className="p-2.5 bg-rose-950/30 border border-rose-500/40 rounded-lg">
                   <strong className="text-rose-400 flex items-center gap-1">
                     <Flame className="w-3.5 h-3.5" />
-                    Bid 13 (Slam):
+                    Surri (13 Tricks):
                   </strong>
                   <span className="text-[11px] block mt-1">
-                    All-or-nothing contract! Win all 13 tricks for instant match victory, or lose even 1 trick for instant match defeat!
+                    If everyone passes on a bid under 13, the highest bidder may choose Trump and then upgrade their bid to <strong>Surri (13)</strong> before play starts! Win all 13 tricks and the next person <strong>anticlockwise</strong> deals next round at 0; fail even 1 trick and the Surri bidder&apos;s <strong>partner</strong> deals next round at 0.
                   </span>
                 </div>
               </div>
@@ -239,7 +239,11 @@ export const RulesModal: React.FC<RulesModalProps> = ({ isOpen, onClose }) => {
 
                 <div className="pt-2 border-t border-slate-700 text-gold-300 font-bold flex items-center gap-1.5">
                   <Award className="w-4 h-4 text-gold-400 shrink-0" />
-                  <span>5. Match Victory: You win as soon as the opposing team crosses 52 points (&gt; 52)!</span>
+                  <span>5. Surri (13): Make 13/13 → anticlockwise next deals at 0. Fail → partner deals at 0.</span>
+                </div>
+                <div className="text-amber-300 font-bold flex items-center gap-1.5">
+                  <Award className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>6. Match Victory: You win as soon as the opposing team crosses 52 points (&gt; 52)!</span>
                 </div>
               </div>
             </div>

@@ -88,7 +88,8 @@ export const TrickArea: React.FC<TrickAreaProps> = ({
             ) : (
               <>
                 <span>
-                  {contract.bid} {contract.trump && SUIT_SYMBOLS[contract.trump]} by{' '}
+                  {contract.isBid13 ? 'SURRI 13' : contract.bid}{' '}
+                  {contract.trump && SUIT_SYMBOLS[contract.trump]} by{' '}
                   <span className={contract.team === 'us' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
                     {contract.team === 'us' ? 'Team US' : 'Team THEM'}
                   </span>

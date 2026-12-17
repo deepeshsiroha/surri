@@ -142,7 +142,7 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({
             </div>
 
             <div className="text-[10px] text-amber-300 font-mono">
-              Made: clockwise at (n - x) • Failed: same dealer at 2n
+              Made: clockwise at (n - x) • Failed: 2n • Surri (13): reset next dealer to 0
             </div>
           </div>
 
@@ -187,6 +187,11 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({
                           </td>
                           <td className="p-2">
                             <span className="font-bold text-white">{score.bid}</span>
+                            {score.bid === 13 && (
+                              <span className="text-[9px] font-black uppercase bg-amber-500/20 text-amber-300 border border-amber-400/40 px-1 py-0.5 rounded ml-1">
+                                Surri
+                              </span>
+                            )}
                             <span className="ml-1 text-sm font-sans">{SUIT_SYMBOLS[score.trump]}</span>
                             <span
                               className={`text-[10px] font-bold px-1.5 py-0.5 rounded ml-1.5 ${
@@ -204,6 +209,16 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({
                             <span className="text-rose-300 font-bold">{score.tricksThem}</span>
                           </td>
                           <td className="p-2 text-xs font-sans">
+                            {score.outcomeType === 'surri_made' && (
+                              <span className="text-amber-300 font-semibold">
+                                Surri 13/13 made! Anticlockwise {score.nextDealer} deals at 0
+                              </span>
+                            )}
+                            {score.outcomeType === 'surri_failed' && (
+                              <span className="text-rose-400 font-semibold">
+                                Surri failed ({score.bidderTricks}/13) • Partner {score.nextDealer} deals at 0
+                              </span>
+                            )}
                             {score.outcomeType === 'dealer_made' && (
                               <span className="text-emerald-400 font-semibold">
                                 Dealer made {score.bid} • Pass to {score.nextDealer} at {score.nextDealerScore} ({score.bid} - {score.dealerScoreBefore})

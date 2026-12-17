@@ -47,6 +47,7 @@ export type GamePhase =
   | 'SIGNALS'
   | 'BIDDING'
   | 'TRUMP_SELECTION'
+  | 'SURRI_DECISION'
   | 'PLAYING'
   | 'TRICK_RESOLVING'
   | 'ROUND_OVER'
@@ -56,10 +57,11 @@ export interface Contract {
   bidder: PlayerId;
   partner: PlayerId;
   bid: number; // 8, 10, 11, 12, 13
+  originalBid?: number; // original auction bid if upgraded to Surri (13)
   trump: Suit | null;
   team: TeamId;
   isDummyActive: boolean; // true if bid >= 10
-  isBid13: boolean; // instant win/loss mode
+  isBid13: boolean; // Surri 13-trick contract
 }
 
 export interface RoundScore {
@@ -75,10 +77,16 @@ export interface RoundScore {
   tricksThem: number;
   bidderTricks: number;
   bidMade: boolean;
-  dealerRetained: boolean; // true if dealer deals again; false if deal rotates clockwise
+  dealerRetained: boolean; // true if same dealer deals again; false if deal moves
   nextDealer: PlayerId;
   nextDealerScore: number;
-  outcomeType: 'dealer_made' | 'dealer_failed' | 'opponent_made' | 'opponent_failed';
+  outcomeType:
+    | 'dealer_made'
+    | 'dealer_failed'
+    | 'opponent_made'
+    | 'opponent_failed'
+    | 'surri_made'
+    | 'surri_failed';
   pointsUs: number;
   pointsThem: number;
   totalScoreUs: number;

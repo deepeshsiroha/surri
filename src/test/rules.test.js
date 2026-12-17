@@ -11,10 +11,17 @@ import {
   isBid8Allowed,
   getAvailableBids,
   getNextValidBidForPlayer,
+  getPrevPlayer,
 } from '../game/rules.js';
 import { calculateRoundScore, KNOCKOUT_THRESHOLD } from '../game/scoring.js';
 import { createDeck, dealDeck, sortHand } from '../game/deck.js';
-import { chooseBid, chooseCardToPlay, chooseTrump, estimateTricks } from '../game/ai.js';
+import {
+  chooseBid,
+  chooseCardToPlay,
+  chooseTrump,
+  estimateTricks,
+  shouldAIConvertToSurri,
+} from '../game/ai.js';
 
 console.log('--- Running Surri Game Engine Tests ---');
 
@@ -261,8 +268,15 @@ console.log('--- Running Surri Game Engine Tests ---');
   assert.strictEqual(scoreKnockout.result.isMatchOver, true, 'Crossing 52 threshold ends the match');
   assert.strictEqual(scoreKnockout.result.matchWinner, 'us', 'Team US wins because opponents crossed 52 points');
 
-  // Rule 5B: Slam 13 Instant Win/Loss
-  const contract13 = {
+  // Rule 5B: Surri (13) Round Outcome Rules (Match continues, next dealer resets to 0)
+  // Clockwise: south -> west -> north -> east -> south
+  // Anticlockwise: south -> east -> north -> west -> south
+  assert.strictEqual(getPrevPlayer('south'), 'east', 'Anticlockwise from south is east');
+  assert.strictEqual(getPrevPlayer('east'), 'north', 'Anticlockwise from east is north');
+  assert.strictEqual(getPrevPlayer('north'), 'west', 'Anticlockwise from north is west');
+  assert.strictEqual(getPrevPlayer('west'), 'south', 'Anticlockwise from west is south');
+
+  const contract13South = {
     bidder: 'south',
     partner: 'north',
     bid: 13,
@@ -272,15 +286,40 @@ console.log('--- Running Surri Game Engine Tests ---');
     isBid13: true,
   };
 
-  const score13Win = calculateRoundScore(5, 'south', contract13, 13, 0, 10, 20);
-  assert.strictEqual(score13Win.result.isMatchOver, true);
-  assert.strictEqual(score13Win.result.matchWinner, 'us', 'Bid 13 with 13 tricks must trigger instant victory');
-  assert(score13Win.result.notes.includes('Bid 13 Slam succeeded'), 'Bid 13 win must preserve Slam note');
+  // Win all 13: round continues, anticlockwise player from bidder ('east') deals next at 0
+  const score13Win = calculateRoundScore(5, 'west', contract13South, 13, 0, 14, 28);
+  assert.strictEqual(score13Win.result.isMatchOver, false, 'Surri (13) win must continue the match');
+  assert.strictEqual(score13Win.result.bidMade, true, 'Winning all 13 tricks wins Surri');
+  assert.strictEqual(score13Win.result.outcomeType, 'surri_made');
+  assert.strictEqual(score13Win.result.nextDealer, 'east', 'Anticlockwise from south bidder is east');
+  assert.strictEqual(score13Win.result.nextDealerScore, 0, 'New dealer starts next round at 0');
+  assert.strictEqual(score13Win.result.newTotalScoreThem, 0, 'Team THEM score resets to 0');
+  assert.strictEqual(score13Win.result.newTotalScoreUs, 14, 'Other team keeps current score');
 
-  const score13Fail = calculateRoundScore(5, 'south', contract13, 12, 1, 10, 20);
-  assert.strictEqual(score13Fail.result.isMatchOver, true);
-  assert.strictEqual(score13Fail.result.matchWinner, 'them', 'Bid 13 with <13 tricks must trigger instant defeat');
-  assert(score13Fail.result.notes.includes('Bid 13 Slam failed'), 'Bid 13 fail must preserve Slam note');
+  // Fail Surri (<13): bidder's partner ('north') deals next at 0
+  const score13FailSouth = calculateRoundScore(5, 'west', contract13South, 12, 1, 22, 16);
+  assert.strictEqual(score13FailSouth.result.isMatchOver, false, 'Surri (13) fail must continue the match');
+  assert.strictEqual(score13FailSouth.result.bidMade, false, '12/13 tricks fails Surri');
+  assert.strictEqual(score13FailSouth.result.outcomeType, 'surri_failed');
+  assert.strictEqual(score13FailSouth.result.nextDealer, 'north', 'Failing Surri passes deal to bidder partner (north)');
+  assert.strictEqual(score13FailSouth.result.nextDealerScore, 0, 'Partner deals next round at 0');
+  assert.strictEqual(score13FailSouth.result.newTotalScoreUs, 0, 'Team US score resets to 0');
+  assert.strictEqual(score13FailSouth.result.newTotalScoreThem, 16, 'Opponent keeps score');
+
+  // Fail Surri when opponent ('west') called Surri -> partner ('east') deals at 0
+  const contract13West = {
+    bidder: 'west',
+    partner: 'east',
+    bid: 13,
+    trump: 'hearts',
+    team: 'them',
+    isDummyActive: true,
+    isBid13: true,
+  };
+  const score13FailWest = calculateRoundScore(6, 'south', contract13West, 2, 11, 18, 34);
+  assert.strictEqual(score13FailWest.result.isMatchOver, false);
+  assert.strictEqual(score13FailWest.result.nextDealer, 'east', 'West failing Surri gives deal to partner East');
+  assert.strictEqual(score13FailWest.result.newTotalScoreThem, 0, 'New dealer East deals at 0');
 
   console.log('✓ Authentic Surri dealing handoff (clockwise at n-x, 2n, x+n, x-2n) and 52-pt knockout passed');
 }
@@ -394,6 +433,50 @@ console.log('--- Running Surri Game Engine Tests ---');
     'north'
   );
   assert.strictEqual(northPlay.id, 'H-K', '3rd seat should play high honor over weak partner lead before 4th seat');
+
+  // Surri conversion AI check: 13 guaranteed winners combined should convert; weak 10 hand should not
+  const partnerAllWinners = [
+    { id: 'S-5', suit: 'spades', rank: '5', value: 5 },
+    { id: 'S-4', suit: 'spades', rank: '4', value: 4 },
+    { id: 'S-3', suit: 'spades', rank: '3', value: 3 },
+    { id: 'S-2', suit: 'spades', rank: '2', value: 2 },
+    { id: 'H-Q', suit: 'hearts', rank: 'Q', value: 12 },
+    { id: 'D-K', suit: 'diamonds', rank: 'K', value: 13 },
+    { id: 'C-A', suit: 'clubs', rank: 'A', value: 14 },
+    { id: 'C-K', suit: 'clubs', rank: 'K', value: 13 },
+    { id: 'C-Q', suit: 'clubs', rank: 'Q', value: 12 },
+    { id: 'C-J', suit: 'clubs', rank: 'J', value: 11 },
+    { id: 'D-Q', suit: 'diamonds', rank: 'Q', value: 12 },
+    { id: 'H-3', suit: 'hearts', rank: '3', value: 3 },
+    { id: 'H-2', suit: 'hearts', rank: '2', value: 2 },
+  ];
+  // strongHand has S-AKQJ9, H-AK4, D-A2, C-542 + partner has S-5432, H-Q32, D-KQ, C-AKQJ -> H-3 loses to opponent's H-J/10? Let's test a true 0-loser partnership vs weak partnership:
+  const zeroLoserHand = [
+    { id: 'S-A', suit: 'spades', rank: 'A', value: 14 },
+    { id: 'S-K', suit: 'spades', rank: 'K', value: 13 },
+    { id: 'S-Q', suit: 'spades', rank: 'Q', value: 12 },
+    { id: 'S-J', suit: 'spades', rank: 'J', value: 11 },
+    { id: 'S-10', suit: 'spades', rank: '10', value: 10 },
+    { id: 'H-A', suit: 'hearts', rank: 'A', value: 14 },
+    { id: 'H-K', suit: 'hearts', rank: 'K', value: 13 },
+    { id: 'H-Q', suit: 'hearts', rank: 'Q', value: 12 },
+    { id: 'D-A', suit: 'diamonds', rank: 'A', value: 14 },
+    { id: 'D-K', suit: 'diamonds', rank: 'K', value: 13 },
+    { id: 'C-A', suit: 'clubs', rank: 'A', value: 14 },
+    { id: 'C-K', suit: 'clubs', rank: 'K', value: 13 },
+    { id: 'C-Q', suit: 'clubs', rank: 'Q', value: 12 },
+  ];
+  assert.strictEqual(
+    shouldAIConvertToSurri(zeroLoserHand, partnerAllWinners, 'spades', 11, null),
+    true,
+    'AI should convert <13 contract to Surri (13) with 0 combined side losers and dominant trumps'
+  );
+  assert.strictEqual(
+    shouldAIConvertToSurri(strongHand, strongHand, 'spades', 10, null),
+    false,
+    'AI should not blindly risk Surri (13) with side losers'
+  );
+
   console.log('✓ AI partnership bidding & third-hand-high trick play passed');
 }
 

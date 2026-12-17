@@ -11,10 +11,13 @@ interface InlineControlsProps {
   highestBid: number;
   highestBidder: PlayerId | null;
   biddingHistoryLength: number;
+  contractBid?: number;
+  trumpSuit?: Suit | null;
   fourColor?: boolean;
   onPlaceBid: (bid: number) => void;
   onPass: () => void;
   onSelectTrump: (suit: Suit) => void;
+  onSurriDecision?: (upgradeToSurri: boolean) => void;
 }
 
 export const InlineControls: React.FC<InlineControlsProps> = ({
@@ -24,10 +27,13 @@ export const InlineControls: React.FC<InlineControlsProps> = ({
   highestBid,
   highestBidder,
   biddingHistoryLength,
+  contractBid = highestBid,
+  trumpSuit = null,
   fourColor = true,
   onPlaceBid,
   onPass,
   onSelectTrump,
+  onSurriDecision,
 }) => {
   // Only show when it's South's turn to make a decision
   const isSouthTurn = currentTurn === 'south';
@@ -128,7 +134,7 @@ export const InlineControls: React.FC<InlineControlsProps> = ({
         </div>
 
         <div className="text-[10px] text-slate-400 text-center leading-snug">
-          💡 Bids 10+ reveal partner&apos;s Dummy hand after Trump is chosen. Opponents &gt;52 lose!
+          💡 Bids 10+ reveal partner&apos;s Dummy after Trump. Win &lt;13 &amp; you may turn it into Surri (13)!
         </div>
       </div>
     );
@@ -163,6 +169,45 @@ export const InlineControls: React.FC<InlineControlsProps> = ({
               <span className="text-[10px] font-bold">{label}</span>
             </button>
           ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === 'SURRI_DECISION' && isSouthTurn && onSurriDecision) {
+    return (
+      <div className="bg-slate-950/95 backdrop-blur-md border-2 border-amber-500/80 rounded-2xl p-3 sm:p-3.5 shadow-2xl animate-fade-in flex flex-col items-center gap-2.5 max-w-lg mx-auto">
+        <div className="flex items-center justify-between w-full text-xs px-1 gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 text-amber-300 font-bold">
+            <Flame className="w-4 h-4 text-amber-400 fill-amber-400" />
+            <span>Turn Bid into Surri (13)?</span>
+          </div>
+          {trumpSuit && (
+            <span className="text-[11px] font-semibold bg-black/60 border border-slate-700 px-2 py-0.5 rounded-full text-slate-200">
+              Current: {contractBid} {SUIT_SYMBOLS[trumpSuit]}
+            </span>
+          )}
+        </div>
+
+        <p className="text-[10px] sm:text-[11px] text-slate-300 text-center leading-snug">
+          Win all 13 tricks and next player <strong>anticlockwise</strong> deals at 0. Fail even 1 and your <strong>partner</strong> deals at 0.
+        </p>
+
+        <div className="flex items-center gap-2 w-full">
+          <button
+            onClick={() => onSurriDecision(true)}
+            className="flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-gradient-to-r from-amber-600 via-rose-600 to-amber-600 hover:brightness-110 text-white font-black text-xs sm:text-sm shadow-card-glow ring-1 ring-gold-300 transition-all flex items-center justify-center gap-1.5 active:scale-95"
+          >
+            <Flame className="w-4 h-4 fill-gold-300 text-gold-300" />
+            <span>Call Surri (13)</span>
+          </button>
+
+          <button
+            onClick={() => onSurriDecision(false)}
+            className="flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-bold text-xs sm:text-sm transition-all active:scale-95"
+          >
+            Keep Bid {contractBid}
+          </button>
         </div>
       </div>
     );

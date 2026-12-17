@@ -64,6 +64,11 @@ export function getNextPlayer(current: PlayerId): PlayerId {
   return PLAYER_ORDER[(idx + 1) % 4];
 }
 
+export function getPrevPlayer(current: PlayerId): PlayerId {
+  const idx = PLAYER_ORDER.indexOf(current);
+  return PLAYER_ORDER[(idx + 3) % 4];
+}
+
 export function getPartner(player: PlayerId): PlayerId {
   switch (player) {
     case 'south':
